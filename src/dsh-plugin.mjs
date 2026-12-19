@@ -1,14 +1,32 @@
+import z from '@deepseek-ai/schemastery';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import { startPreview } from './preview.mjs';
 
 export const name = 'calibre-content-server';
 export const inject = ['tools'];
 
-export function apply(ctx) {
-  const base = process.env.CALIBRE_BASE_URL;
-  if (!base) throw Error('CALIBRE_BASE_URL is required');
-  const ready = startPreview({upstream:base,webOrigin:process.env.CALIBRE_DSH_ORIGIN});
-  ready.then(p=>console.info('[Calibre] Open this URL in the DSH Sidebar Browser: '+p.url),e=>console.error('[Calibre] '+e.message));
+export const Config = z.object({
+  baseUrl:z.string().default(''),
+  nativePreviewPort:z.number().default(43856).volatile(),
+  nativePreviewKey:z.string().default('').volatile(),
+  libraryId:z.string().default('library').volatile(),
+});
+
+export function apply(ctx, config = {}) {
+  const base = config.baseUrl || process.env.CALIBRE_BASE_URL;
+  if (!base) return;
+  const port = config.nativePreviewPort?.get();
+  const entryKey = config.nativePreviewKey?.get();
+  const native = !!entryKey;
+  if (native && (!Number.isSafeInteger(port) || port < 1024 || port > 65535)) {
+    throw Error('Invalid native preview port');
+  }
+  const ready = startPreview({upstream:base,webOrigin:process.env.CALIBRE_DSH_ORIGIN,
+    ...(native ? {port,entryKey} : {})});
+  ready.then(p=>{
+    if (native) console.info('[Calibre] Desktop preview ready on loopback');
+    else console.info('[Calibre] Open this URL in the DSH Sidebar Browser: '+p.url);
+  }, e=>console.error('[Calibre] '+e.message));
   ctx.effect(()=>()=>{ void ready.then(p=>p.close(),()=>{}); });
   function add(name, description, parameters, execute) {
     ctx.tools.register(defineTool({name,description,parameters,

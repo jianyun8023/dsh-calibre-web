@@ -1,0 +1,3 @@
+- insert:
+    - id: calibre-content-server
+      name: dsh-calibre-web

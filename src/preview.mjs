@@ -22,7 +22,7 @@ const bounded = async (stream, limit) => {
 };
 const short = (v) => typeof v === 'string' ? v.slice(0, 300) : '';
 
-export async function startPreview({ upstream, port = 0, webOrigin }) {
+export async function startPreview({ upstream, port = 0, webOrigin, entryKey }) {
   const base = new URL(upstream);
   if (!['http:', 'https:'].includes(base.protocol) || base.username || base.password || base.search || base.hash ||
       !/^\/(?:[A-Za-z0-9_-]+\/)*$/.test(base.pathname.endsWith('/') ? base.pathname : base.pathname + '/')) {
@@ -30,7 +30,8 @@ export async function startPreview({ upstream, port = 0, webOrigin }) {
   }
   if (!base.pathname.endsWith('/')) base.pathname += '/';
   if (webOrigin && !/^http:\/\/127\.0\.0\.1:\d{1,5}$/.test(webOrigin)) throw Error('Expected a loopback DSH Web origin');
-  const entry = token();
+  if (entryKey !== undefined && !/^[a-f0-9]{48}$/.test(entryKey)) throw Error('Invalid local preview access');
+  const entry = entryKey ?? token();
   let tab = '', observed, candidates = [], pending, completion, origin;
   const headers = {
     'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff', 'Referrer-Policy':'no-referrer',
