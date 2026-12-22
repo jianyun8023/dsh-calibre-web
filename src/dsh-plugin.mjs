@@ -1,8 +1,9 @@
 import z from '@deepseek-ai/schemastery';
+import { CalibreError } from './calibre-client.mjs';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import { applyCard, auditEntries, auditLibrary } from './audit.mjs';
 import { applyFixesKind } from './apply-fixes.mjs';
-import { API_PREFIX, EDIT_PATH, NAVIGATE_PATH, SESSION_PATH, bookCard, createApiResource, createEditHandler, createNavigateHandler, createSessionHandler } from './http-api.mjs';
+import { API_PREFIX, EDIT_PATH, NAVIGATE_PATH, SESSION_PATH, bookCard, createApiResource, createEditHandler, createNavigateHandler, createSessionHandler, relatedBooks } from './http-api.mjs';
 import { createEvidenceReader } from './book-evidence.mjs';
 import { createCatalog } from './catalog.mjs';
 import { createLibrarySession } from './library-session.mjs';
@@ -94,21 +95,44 @@ export function apply(ctx, config = {}) {
     }));
   }
 
+  /** The book open in the panel, with the lists its detail page shows under it. */
+  async function openBook(v, signal) {
+    const raw = (await runtime.client().books(v.libraryId, [v.bookId], signal))?.[String(v.bookId)];
+    if (!raw) return { id: v.bookId, missing: true };
+    const rules = runtime.rules();
+    const book = bookCard(v.bookId, raw, rules);
+    const related = await relatedBooks(runtime, v.libraryId, book, rules, signal);
+    const brief = (b) => ({ id: b.id, title: b.title, ...(b.seriesIndex ? { seriesIndex: b.seriesIndex } : {}), ...(b.year ? { year: b.year } : {}) });
+    const below = [
+      related.series?.length ? { heading: '同丛书', books: related.series.map(brief) } : null,
+      related.author?.length ? { heading: `${book.authors[0]}的其他书`, books: related.author.map(brief) } : null,
+    ].filter(Boolean);
+    return {
+      id: book.id, title: book.title, authors: book.authors, ...(book.series ? { series: book.series, seriesIndex: book.seriesIndex } : {}),
+      ...(book.publisher ? { publisher: book.publisher } : {}), ...(book.year ? { year: book.year } : {}), verdict: book.verdict,
+      ...(below.length ? { shownBelow: below } : {}),
+    };
+  }
+
   /** The current page as the panel shows it, with its book ids. */
   async function currentPage(signal) {
     const page = await view.page(signal);
     const v = view.view();
     return {
       status: 'ok', libraryId: v.libraryId, ...(v.vl ? { virtualLibrary: v.vl } : {}), query: v.query, sort: v.sort,
-      ...(v.filter ? { verdictFilter: v.filter, ...(page.filterInfo?.limited ? { filterScanned: page.filterInfo.scanned, filterOf: page.filterInfo.total } : {}) } : {}),
+      ...(v.filter ? { verdictFilter: v.filter, ...(page.filterInfo?.limited ? {
+        filterScanned: page.filterInfo.scanned, filterOf: page.filterInfo.total,
+        filterNote: `Only the first ${page.filterInfo.scanned} of ${page.filterInfo.total} books in this view's order were checked for this verdict, so total and pageCount cover those books only. Say so whenever you report these numbers; calibre_audit_library reads further.`,
+      } : {}) } : {}),
       pageNumber: v.pageNumber, pageCount: Math.max(1, Math.ceil(page.total / v.num)), total: page.total, visibleBookIds: page.ids,
       ...(v.selected.length ? { selectedBookIds: v.selected } : {}),
-      ...(v.bookId ? { openBookId: v.bookId } : {}), panelOpen: v.panelOpen,
+      ...(v.bookId ? { openBookId: v.bookId, openBook: await openBook(v, signal) } : {}), panelOpen: v.panelOpen,
       ...(v.panelOpen ? {} : { panelHint: 'The Calibre 书库 panel is not open in any browser; the view still applies when the user opens it.' }),
     };
   }
 
-  add('calibre_current_page', 'Read the page of the Calibre 书库 panel: library, virtual library, search, sort, verdict filter, page number, total, the book ids on the page, the books the user selected, and the open book if any.',
+  add('calibre_current_page', 'Read what the Calibre 书库 panel shows: library, virtual library, search, sort, verdict filter, page number, total, the book ids on the page, the books the user selected, and the open book with the lists its detail page shows under it (同丛书, the author\'s other books). ' +
+    'This is how to see the panel: never take screenshots or use computer-use or browser control to look at it.',
     {}, async (_a, e) => currentPage(e.signal), { card: 'page' });
 
   add('calibre_get_book', 'Read metadata, description, custom columns and the quality result of one book in the current library by id. `missingFields` lists fields worth completing. ' + NEXT_STEPS + ' ' + CARDS,
@@ -123,7 +147,40 @@ export function apply(ctx, config = {}) {
       return { status: 'ok', libraryId, ruleVersion: rules.version, book, ...(book.missingFields?.length ? { nextSteps: NEXT_STEPS } : {}) };
     }, { card: 'book' });
 
-  add('calibre_navigate', 'Change what the Calibre 书库 panel shows. Actions: search (value: a Calibre search expression, empty for all books), next, previous, page (value: page number), ' +
+  add('calibre_search', 'Look books up without changing the Calibre 书库 panel. query is a Calibre search expression, e.g. 环球科学, authors:"=刘慈欣", tags:"=科幻", series:"=三体", or 环球科学 and not title:"《环球科学》"; ' +
+    'optional vl (a virtual library), sort (field.asc or field.desc, default timestamp.desc), offset, and num (default 20, at most 100). Returns the total and the books from offset with id, title, authors, series, year, publisher, verdict and score. ' +
+    'Use it to find, check or count books while you work; change the panel with calibre_navigate only to show the user a final result. To find books by verdict across the library, use calibre_audit_library. ' + CARDS,
+    { query: { type: 'string', required: true }, vl: { type: 'string' }, sort: { type: 'string' }, offset: { type: 'integer' }, num: { type: 'integer' } },
+    async (a, e) => {
+      const libraryId = view.view().libraryId;
+      const num = Math.min(Math.max(a.num ?? 20, 1), 100);
+      const offset = Math.min(Math.max(a.offset ?? 0, 0), 1_000_000);
+      const [field, order = 'desc'] = String(a.sort || 'timestamp.desc').split('.');
+      const { sorts, virtualLibraries } = await view.meta(libraryId, e.signal);
+      if (!sorts.some(o => o.field === field) || !['asc', 'desc'].includes(order)) return { status: 'unsupported_sort', sorts: sorts.map(o => o.field) };
+      if (a.vl && !virtualLibraries.includes(a.vl)) return { status: 'unknown_virtual_library', virtualLibraries };
+      let found;
+      try {
+        found = await runtime.client().search(libraryId, { query: a.query ?? '', offset, num, sort: field, sortOrder: order, vl: a.vl ?? '', signal: e.signal });
+      } catch (error) {
+        if (error instanceof CalibreError && error.status === 500) return { status: 'invalid_query', query: a.query };
+        throw error;
+      }
+      const rules = runtime.rules();
+      const raw = found.ids.length ? await runtime.client().books(libraryId, found.ids, e.signal) : {};
+      const books = found.ids.map(id => {
+        const book = raw?.[String(id)] ? bookCard(id, raw[String(id)], rules) : null;
+        return book ? { id, title: book.title, authors: book.authors, ...(book.series ? { series: book.series, seriesIndex: book.seriesIndex } : {}),
+          ...(book.year ? { year: book.year } : {}), ...(book.publisher ? { publisher: book.publisher } : {}), verdict: book.verdict, score: book.score } : { id, missing: true };
+      });
+      return {
+        status: 'ok', libraryId, query: a.query ?? '', ...(a.vl ? { virtualLibrary: a.vl } : {}), sort: `${field}.${order}`, total: found.total, offset, books,
+        ...(offset + books.length < found.total ? { nextOffset: offset + books.length } : {}),
+        note: 'The panel did not change.',
+      };
+    }, { card: 'search' });
+
+  add('calibre_navigate', 'Change what the Calibre 书库 panel shows; use it to show the user a result, and calibre_search to look things up. Actions: search (value: a Calibre search expression, empty for all books), next, previous, page (value: page number), ' +
     'sort (value: field.asc or field.desc for a sortable Calibre field, e.g. timestamp.desc, sort.asc, author_sort.asc, pubdate.desc, rating.desc), size (value: ' + PAGE_SIZES.join(', ') + ' books per page), ' +
     'vl (value: a virtual library name, empty for the whole library), filter (value: ' + VERDICT_FILTERS.filter(Boolean).join(', ') + ', or empty; shows only books with that quality verdict), ' +
     'select (value: "set:1,2", "add:3", "remove:2" or "clear"; at most ' + MAX_SELECTED + ' books), detail (value: a book id to open), list (close the open book), back, library (value: a library id), refresh. Returns the new page.',
@@ -177,7 +234,7 @@ export function apply(ctx, config = {}) {
   add('calibre_catalog_lookup', 'Look a book up in the Douban catalog: by isbn, by query (title and author), or by id (a Calibre book id; uses its ISBN, else its title and first author). Returns up to 5 candidates with title, authors, translators, publisher, date, ISBN, series, pages, summary and a match note against the Calibre book. A candidate counts only when its title and author clearly match. ' + NO_LOCAL,
     { id: { type: 'integer' }, isbn: { type: 'string' }, query: { type: 'string' } }, async (a, e) => catalog.lookup({ libraryId: view.view().libraryId, ...a }, e.signal), { card: 'catalog', timeoutMs: 60000 });
 
-  add('calibre_propose_changes', 'Stage metadata changes to one book for the user to confirm. Fields: ' + FIELDS.join(', ') + '. Values: strings for title, isbn, publisher, series, comments (plain text, blank lines between paragraphs); string arrays for authors, tags, languages (ISO 639 codes like zho, eng); pubdate as YYYY, YYYY-MM (for 2008年1月) or YYYY-MM-DD; seriesIndex as a positive number. Each change needs evidence (copyrightPage, opf, catalog:<candidate id>, rules, or current to normalize the existing value) and a short reason. Never invent values. Nothing is written: end your final answer with the returned block copied exactly; it shows a card where the user ticks fields and applies them. For more than two books in one answer, use calibre_propose_decisions instead: one card for all of them.',
+  add('calibre_propose_changes', 'Stage metadata changes to one book for the user to confirm. Fields: ' + FIELDS.join(', ') + '. Values: strings for title, isbn, publisher, series, comments (plain text, blank lines between paragraphs); string arrays for authors, tags, languages (ISO 639 codes like zho, eng); pubdate as YYYY, YYYY-MM (for 2008年1月) or YYYY-MM-DD; seriesIndex as a positive number. Each change needs evidence (copyrightPage, opf, catalog:<candidate id>, rules, or current to normalize the existing value) and a short reason; web search results are not evidence. Never invent values. An isbn of "" clears an ISBN field that holds something other than an ISBN (a shop or channel code), with evidence rules. Nothing is written: end your final answer with the returned block copied exactly; it shows a card where the user ticks fields and applies them. For more than two books in one answer, use calibre_propose_decisions instead: one card for all of them.',
     { id: { type: 'integer', required: true }, summary: { type: 'string' },
       changes: { type: 'array', required: true, items: { type: 'object', additionalProperties: false, properties: {
         field: { type: 'string', required: true }, value: { type: 'json', required: true }, evidence: { type: 'string', required: true }, reason: { type: 'string' } } } } },
@@ -188,7 +245,7 @@ export function apply(ctx, config = {}) {
       return {
         status: 'staged', bookId: a.id, changes: result.changes.map(({ field, from, to, selected }) => ({ field, from, to, preselected: selected })),
         ...(runtime.allowWrites() ? {} : { writes: 'disabled', writesHint: 'Writing is off; the user must turn on "允许写回 Calibre" in Settings → Calibre 书库 before the card can apply.' }),
-        note: 'Nothing was written. End your final answer with this block copied exactly; do not describe the changes as applied.',
+        note: 'Nothing was written. End your final answer with this block copied exactly; do not describe the changes as applied or repeat them as a table.',
         block: '```action-card\n' + JSON.stringify(result.card) + '\n```',
       };
     }, { card: 'proposal' });
@@ -211,7 +268,7 @@ export function apply(ctx, config = {}) {
       if (counts.update && !runtime.allowWrites()) off.push('Writing is off; the user must turn on "允许写回 Calibre" in Settings → Calibre 书库 before updates can run.');
       return {
         status: 'staged', counts, ...(off.length ? { settingsHint: off } : {}),
-        note: 'Nothing was done. End your final answer with this block copied exactly; the user decides each book in the card. Do not describe anything as deleted or changed.',
+        note: 'Nothing was done. End your final answer with this block copied exactly; the user decides each book in the card. Do not describe anything as deleted or changed, and do not repeat the card\'s rows as a table.',
         block: '```action-card\n' + JSON.stringify(result.card) + '\n```',
       };
     }, { card: 'decisions' });

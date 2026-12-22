@@ -100,6 +100,22 @@ export function bookCard(id, raw, rules, { detail = false, customColumns = [] } 
   };
 }
 
+/**
+ * The books the detail page lists under a book: others in its series, by
+ * series index, and other books by its first author, newest first.
+ */
+export async function relatedBooks(runtime, library, book, rules, signal) {
+  const client = runtime.client();
+  const searches = [];
+  if (book.series) searches.push(['series', client.search(library, { query: `series:${quote(book.series)}`, num: RELATED + 1, sort: 'series_index', sortOrder: 'asc', signal })]);
+  if (book.authors?.[0]) searches.push(['author', client.search(library, { query: `authors:${quote(book.authors[0])}`, num: RELATED + 1, sort: 'pubdate', sortOrder: 'desc', signal })]);
+  const found = await Promise.all(searches.map(([, p]) => p.catch(() => ({ ids: [] }))));
+  const want = [...new Set(found.flatMap(f => f.ids).filter(id => id !== book.id))];
+  const raw = want.length ? await client.books(library, want, signal) : {};
+  const cards = (list) => list.filter(id => id !== book.id && raw?.[String(id)]).slice(0, RELATED).map(id => bookCard(id, raw[String(id)], rules));
+  return Object.fromEntries(searches.map(([kind], i) => [kind, cards(found[i].ids)]));
+}
+
 export function createApiResource(runtime, view) {
   const names = new Map();   // `${library}:${field}` -> { at, list: Promise<string[]> }
 
@@ -111,18 +127,6 @@ export function createApiResource(runtime, view) {
     names.set(key, { at: Date.now(), list });
     list.catch(() => { if (names.get(key)?.list === list) names.delete(key); });
     return list;
-  }
-
-  async function related(library, book, rules, signal) {
-    const client = runtime.client();
-    const searches = [];
-    if (book.series) searches.push(['series', client.search(library, { query: `series:${quote(book.series)}`, num: RELATED + 1, sort: 'series_index', sortOrder: 'asc', signal })]);
-    if (book.authors?.[0]) searches.push(['author', client.search(library, { query: `authors:${quote(book.authors[0])}`, num: RELATED + 1, sort: 'pubdate', sortOrder: 'desc', signal })]);
-    const found = await Promise.all(searches.map(([, p]) => p.catch(() => ({ ids: [] }))));
-    const want = [...new Set(found.flatMap(f => f.ids).filter(id => id !== book.id))];
-    const raw = want.length ? await client.books(library, want, signal) : {};
-    const cards = (list) => list.filter(id => id !== book.id && raw?.[String(id)]).slice(0, RELATED).map(id => bookCard(id, raw[String(id)], rules));
-    return Object.fromEntries(searches.map(([kind], i) => [kind, cards(found[i].ids)]));
   }
 
   /** The current page for the library panel, in one response. */
@@ -137,7 +141,7 @@ export function createApiResource(runtime, view) {
     if (current.bookId) {
       const hit = (await runtime.client().books(current.libraryId, [current.bookId], signal))?.[String(current.bookId)];
       detail = hit ? bookCard(current.bookId, hit, rules, { detail: true, customColumns: meta.customColumns }) : { id: current.bookId, missing: true };
-      if (hit) detail.related = await related(current.libraryId, detail, rules, signal);
+      if (hit) detail.related = await relatedBooks(runtime, current.libraryId, detail, rules, signal);
     }
     return {
       status: 'ok', view: current, total, ruleVersion: rules.version, counts, books, detail, filterInfo,

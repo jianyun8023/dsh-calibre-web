@@ -32,8 +32,11 @@ test('card details are validated', () => {
     null, { libraryId: '../x', books: [{ id: 1, changes: { tags: [] } }] }, { libraryId: 'library', books: [] },
     { libraryId: 'library', books: [{ id: 1, changes: { comments: 'x' } }] },
     { libraryId: 'library', books: [{ id: 1, changes: { title: ' ' } }] },
-    { libraryId: 'library', books: [{ id: 1, changes: { tags: [] } }, { id: 1, changes: { tags: [] } }] },
+    { libraryId: 'library', books: [{ id: 1, changes: { tags: [] } }, { id: 1, changes: { tags: ['x'] } }] },
   ]) assert.equal(parseDetails(bad), null);
+  // A model copying the card twice-listed a book: the same row is kept once.
+  const twice = parseDetails({ libraryId: 'library', books: [{ id: 1, changes: { tags: [], title: 'T' } }, { id: 2, changes: { tags: [] } }, { id: 1, changes: { title: 'T', tags: [] } }] });
+  assert.deepEqual(twice.books.map(b => b.id), [1, 2]);
 });
 
 test('writes only fixes that still match the card, then reads them back', async () => {

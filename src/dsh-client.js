@@ -38,7 +38,7 @@ window.__ModuleLoader__.load({
       ['sourceSiteTag', 'fix', '标签含来源站水印'], ['titleCleanup', 'fix', '标题含无用描述'],
       ['metadataGap', 'review', '元数据缺失'], ['invalidISBN', 'review', 'ISBN 无效'],
       ['invalidYear', 'review', '出版年份异常'], ['duplicate', 'review', '疑似重复'],
-      ['seriesFromTitle', 'fix', '书名含卷次但未设丛书'], ['boxsetTitle', 'review', '疑似套装书'],
+      ['seriesFromTitle', 'fix', '书名含卷次但未设丛书'], ['boxsetTitle', 'review', '疑似套装书'], ['periodical', 'review', '期刊/杂志'],
     ];
     const RULE_LABEL = Object.fromEntries(RULES.map(([id, , label]) => [id, label]));
     const FILTER_LABELS = { '': '全部', problem: '有问题', delete: '待删除', fix: '待修正', review: '待复核', ok: '合格' };
@@ -552,6 +552,7 @@ span.dcl-chip{cursor:default}
       calibre_current_page: '读取书库当前页', calibre_get_book: '读取书籍', calibre_audit_page: '审查当前页',
       calibre_audit_library: '审查书库', calibre_quality_rules: '读取审查规则', calibre_navigate: '操作书库',
       calibre_book_evidence: '读取版权页', calibre_catalog_lookup: '查询豆瓣', calibre_propose_changes: '提出修改', calibre_propose_decisions: '给出处置建议',
+      calibre_search: '搜索书库',
     };
 
     function ToolRowText({ toolName, text, error }) {
@@ -570,8 +571,18 @@ span.dcl-chip{cursor:default}
       const list = books.data?.books?.filter(b => !b.missing) ?? ids.map(id => ({ id }));
       return h('div', { className: 'dcw-card' },
         h('div', { className: 'dcw-head' }, h(LibraryIcon), h('span', { className: 'dcw-title' }, title), h('span', { className: 'dcw-muted' }, where)),
-        data.openBookId ? h('div', { className: 'dcw-secondary' }, '已打开书籍 ', h('button', { type: 'button', className: 'dcw-link', onClick: () => openBook(data.libraryId, data.openBookId) }, `#${data.openBookId}`)) : null,
+        data.openBookId ? h('div', { className: 'dcw-secondary' }, '已打开书籍 ', h('button', { type: 'button', className: 'dcw-link', onClick: () => openBook(data.libraryId, data.openBookId) },
+          data.openBook?.title ? `《${data.openBook.title}》` : `#${data.openBookId}`)) : null,
         ids.length ? h(BookList, { books: list, libraryId: data.libraryId, openBook, useDisclosure }) : h('div', { className: 'dcw-muted' }, '这一页没有书'));
+    }
+
+    function SearchCard({ data, openBook, useDisclosure }) {
+      const list = (data.books ?? []).filter(b => !b.missing);
+      const where = [data.virtualLibrary ? `虚拟书库“${data.virtualLibrary}”` : null, `共 ${data.total ?? 0} 本`,
+        list.length && data.total > list.length ? `第 ${data.offset + 1}–${data.offset + list.length} 本` : null].filter(Boolean).join(' · ');
+      return h('div', { className: 'dcw-card' },
+        h('div', { className: 'dcw-head' }, h(LibraryIcon), h('span', { className: 'dcw-title dcw-ellipsis' }, data.query ? `搜索“${data.query}”` : '全部图书'), h('span', { className: 'dcw-muted' }, where)),
+        list.length ? h(BookList, { books: list, libraryId: data.libraryId, openBook, useDisclosure }) : h('div', { className: 'dcw-muted' }, '没有找到书'));
     }
 
     function AuditCard({ data, openBook, useDisclosure }) {
@@ -655,6 +666,7 @@ span.dcl-chip{cursor:default}
         if (toolName === 'calibre_get_book' && data.book) return h(BookDetail, { book: data.book, libraryId: data.libraryId, openBook });
         if (toolName === 'calibre_current_page') return h(PageCard, { ...props, title: '书库当前页' });
         if (toolName === 'calibre_navigate') return h(PageCard, { ...props, title: '书库已切换' });
+        if (toolName === 'calibre_search') return h(SearchCard, props);
         if (toolName === 'calibre_audit_page') return h(AuditCard, props);
         if (toolName === 'calibre_audit_library') return h(LibraryCard, props);
         if (toolName === 'calibre_quality_rules') return h(RulesCard, props);
@@ -713,13 +725,18 @@ span.dcl-chip{cursor:default}
     const FIELD_SKIPS = { changed: '确认前已被修改，未写入', missing: '书已不存在', forbidden: 'Calibre 拒绝写入', unauthorized: 'Calibre 账号或密码不正确', failed: '写入失败' };
 
     function UpdateMetadataBody({ proposal, decision, summary, fallback, act }) {
-      const details = proposal.details;
-      const valid = details && LIBRARY.test(details.libraryId ?? '') && Array.isArray(details.changes) && details.changes.length > 0;
+      const raw = proposal.details;
+      const shaped = raw && LIBRARY.test(raw.libraryId ?? '') && Number.isSafeInteger(raw.bookId) && Array.isArray(raw.changes) && raw.changes.length > 0
+        && raw.changes.every(c => c && typeof c.field === 'string');
+      const unique = shaped ? uniqueBy(raw.changes, c => c.field, c => canonicalJson(c.to)) : null;
+      const problem = !shaped ? '缺少要修改的字段' : unique.conflict ? `字段“${FIELD_LABELS[unique.conflict] ?? unique.conflict}”出现了两次，值不一致` : '';
+      const details = problem ? raw : { ...raw, changes: unique.list };
+      const valid = !problem;
       const [picked, setPicked] = useState(() => new Set(valid ? details.changes.filter(c => c.selected !== false).map(c => c.field) : []));
       const [pending, setPending] = useState(false);
       const [message, setMessage] = useState('');
       const [local, setLocal] = useState(undefined);
-      if (!valid) return fallback;
+      if (!valid) return h(CardProblem, { problem, fallback });
       const current = decision ?? local;
       const data = current?.data ?? {};
       const open = !current || current.phase === 'failed';
@@ -763,15 +780,20 @@ span.dcl-chip{cursor:default}
       choices_required: '请先选择处置方式。', invalid_choice: '有书的处置方式无效。' };
 
     function DecisionsBody({ proposal, decision, summary, fallback, act }) {
-      const details = proposal.details;
-      const valid = details && LIBRARY.test(details.libraryId ?? '') && Array.isArray(details.items) && details.items.length > 0;
+      const raw = proposal.details;
+      const shaped = raw && LIBRARY.test(raw.libraryId ?? '') && Array.isArray(raw.items) && raw.items.length > 0
+        && raw.items.every(i => Number.isSafeInteger(i?.id) && i.id > 0 && ['delete', 'update', 'keep'].includes(i.decision));
+      const unique = shaped ? uniqueBy(raw.items, i => i.id, i => JSON.stringify([i.decision, i.group ?? null, i.changes ?? null])) : null;
+      const problem = !shaped ? '有条目格式不对' : unique.conflict ? `同一本书（#${unique.conflict}）出现了两次，处置不一致` : unique.list.length > 50 ? '一张卡片最多 50 本书' : '';
+      const details = problem ? raw : { ...raw, items: unique.list };
+      const valid = !problem;
       const [choices, setChoices] = useState(() => valid ? Object.fromEntries(details.items.map(i => [i.id, i.decision])) : {});
       const [fields, setFields] = useState(() => valid ? Object.fromEntries(details.items.filter(i => i.changes).map(i => [i.id, i.changes.filter(c => c.selected !== false).map(c => c.field)])) : {});
       const [confirmed, setConfirmed] = useState(false);
       const [pending, setPending] = useState(false);
       const [message, setMessage] = useState('');
       const [local, setLocal] = useState(undefined);
-      if (!valid) return fallback;
+      if (!valid) return h(CardProblem, { problem, fallback });
       const current = decision ?? local;
       const data = current?.data ?? {};
       const open = !current || current.phase === 'failed';
@@ -849,10 +871,35 @@ span.dcl-chip{cursor:default}
     }
     const DECISIONS_ORDER = ['delete', 'update', 'keep'];
 
+    // The Host refuses every action on a card whose details fail its checks, so the
+    // bodies run the same structural checks first and say what is wrong.
+    const canonicalJson = (v) => JSON.stringify(v && typeof v === 'object' && !Array.isArray(v) ? Object.keys(v).sort().map(k => [k, v[k]]) : v ?? null);
+    /** Drop repeats that say the same thing; `{ conflict: id }` when a repeat disagrees. */
+    function uniqueBy(list, idOf, keyOf) {
+      const seen = new Map();
+      const out = [];
+      for (const item of list) {
+        const id = idOf(item), key = keyOf(item);
+        if (seen.has(id)) { if (seen.get(id) !== key) return { conflict: id }; continue; }
+        seen.set(id, key);
+        out.push(item);
+      }
+      return { list: out };
+    }
+    function CardProblem({ problem, fallback }) {
+      return h(Fragment, null, fallback,
+        h('div', { className: 'dcw-error', role: 'alert', style: { marginTop: '8px', fontSize: '13px' } }, `这张卡片的内容有误：${problem}，无法执行。请让 AI 重新生成卡片。`));
+    }
+
     function parseCardDetails(details) {
-      if (!details || !LIBRARY.test(details.libraryId ?? '') || !Array.isArray(details.books) || !details.books.length) return null;
-      const books = details.books.filter(b => Number.isSafeInteger(b?.id) && b.changes && typeof b.changes === 'object');
-      return books.length === details.books.length ? { libraryId: details.libraryId, books } : null;
+      if (!details || !LIBRARY.test(details.libraryId ?? '') || !Array.isArray(details.books) || !details.books.length) return { problem: '缺少书目' };
+      if (!details.books.every(b => Number.isSafeInteger(b?.id) && b.id > 0 && b.changes && typeof b.changes === 'object' && !Array.isArray(b.changes) && Object.keys(b.changes).length)) {
+        return { problem: '有条目格式不对' };
+      }
+      const r = uniqueBy(details.books, b => b.id, b => canonicalJson(b.changes));
+      if (r.conflict) return { problem: `同一本书（#${r.conflict}）出现了两次，修改内容不一致` };
+      if (r.list.length > 30) return { problem: '一张卡片最多 30 本书' };
+      return { libraryId: details.libraryId, books: r.list };
     }
 
     function ApplyFixesBody({ proposal, decision, summary, fallback, act }) {
@@ -861,7 +908,7 @@ span.dcl-chip{cursor:default}
       const [message, setMessage] = useState('');
       const [local, setLocal] = useState(undefined);
       const current = decision ?? local;
-      if (!details) return fallback;
+      if (details.problem) return h(CardProblem, { problem: details.problem, fallback });
       async function run(verb) {
         setPending(true); setMessage('');
         try {
@@ -1752,7 +1799,7 @@ span.dcl-chip{cursor:default}
             P.Switch ? h(P.Switch, { checked: values.catalogLookup, label: '允许查询豆瓣', disabled: !writable, onChange: next => stage('catalogLookup', next) })
               : h('input', { type: 'checkbox', checked: values.catalogLookup, onChange: e => stage('catalogLookup', e.target.checked) }))),
         h('section', { className: 'dcw-section' }, h('h3', null, '检查规则'),
-          h('span', { className: 'dcw-hint' }, '默认与 CalibreMate 一致；最后两条（丛书、套装）是插件按 CalibreMate 的书名规则补充的。可以调整每条规则的处置等级或关闭它。'),
+          h('span', { className: 'dcw-hint' }, '默认与 CalibreMate 一致；最后三条（丛书、套装、期刊）是插件补充的规则。可以调整每条规则的处置等级或关闭它。'),
           h('div', { className: 'dcw-rules' }, ...RULES.flatMap(([id, defaultLevel, label]) => [
             h('label', { key: id + 'l', htmlFor: 'dcw-rule-' + id }, label),
             h('select', { key: id + 's', id: 'dcw-rule-' + id, className: 'dcw-select', disabled: !writable, value: currentLevels[id] ?? defaultLevel, onChange: e => setLevel(id, e.target.value) },

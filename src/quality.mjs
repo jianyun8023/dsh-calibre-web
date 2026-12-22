@@ -6,11 +6,11 @@
 // can change rule levels and word lists; `createRules` applies them.
 import { createHash } from 'node:crypto';
 import { analyzeSeriesVolumes, boxsetMatch, hasConflictingStructuredTitles, isbnKey as normalizedIsbnKey,
-  isExcludedCollectionTitle, parseSeriesVolume, titleAuthorKey } from './title-rules.mjs';
+  isExcludedCollectionTitle, parseSeriesVolume, periodicalMatch, titleAuthorKey } from './title-rules.mjs';
 
 export const RULE_VERSION = 2;
 // Plugin rules beyond CalibreMate's evaluator (series from title, boxset titles).
-export const EXTENSION_VERSION = 1;
+export const EXTENSION_VERSION = 2;
 export const BOXSET_TAG = 'cm_boxset';
 
 const LEVELS = { delete: '待删除', fix: '待修正', review: '待复核', ok: '合格' };
@@ -34,6 +34,7 @@ export const RULES = [
   // Plugin extensions, built on CalibreMate's SeriesVolumeParser and BoxsetKeywords.
   ['seriesFromTitle', 'fix', '书名含卷次但未设丛书'],
   ['boxsetTitle', 'review', '疑似套装书'],
+  ['periodical', 'review', '期刊/杂志'],
 ].map(([id, level, label]) => ({ id, level, label }));
 
 const RULE_BY_ID = new Map(RULES.map(rule => [rule.id, rule]));
@@ -133,16 +134,20 @@ function stripBracketWrappers(value) {
   return output.trim();
 }
 
+/**
+ * What to keep of a bracketed segment: the segment, a structural fragment
+ * extracted from it (`extracted`), or null to drop it.
+ */
 function preserveBracketSegment(segment) {
   const content = stripBracketWrappers(segment);
   const size = length(content);
   if (size === 0) return null;
-  if (size <= 3) return segment;
+  if (size <= 3) return { text: segment };
   const match = content.match(structuralPrefixRegex)?.[0].trim();
   const fragment = match !== undefined && length(match) < 20 ? match : null;
-  if (fragment !== null && fragment !== content) return '（' + fragment + '）';
-  if (preserveRegex.test(content) && size < 20) return segment;
-  return content.endsWith('版') && size < 10 ? segment : null;
+  if (fragment !== null && fragment !== content) return { text: '（' + fragment + '）', extracted: true };
+  if (preserveRegex.test(content) && size < 20) return { text: segment };
+  return content.endsWith('版') && size < 10 ? { text: segment } : null;
 }
 
 /** Returns a cleaned-up title, or the original when nothing was stripped. */
@@ -180,7 +185,10 @@ export function cleanTitle(title, authors = []) {
   segments.forEach((segment, index) => {
     if (index === 0) { cleaned = segment; return; }
     const preserved = index <= 2 ? preserveBracketSegment(segment) : null;
-    if (preserved !== null) cleaned += preserved;
+    // A count pulled out of a long blurb repeats what an earlier bracket already says,
+    // e.g. 套装共39册 followed by 【…共计39部】. (Plugin fix; CalibreMate appends it.)
+    if (preserved?.extracted && structuralPrefixRegex.test(cleaned)) return;
+    if (preserved !== null) cleaned += preserved.text;
   });
   const collapsed = cleaned.replaceAll('"', ' ').replace(/\s+/gu, ' ').trim();
   return collapsed === '' ? base : collapsed;
@@ -350,7 +358,7 @@ export function createRules(input = {}) {
     tagSpam(book) { const m = spamTags(book.tags); return m.length ? ['tagSpam', m.join(', ')] : null; },
     urlPublisher(book) { return urlPublisher(book.publisher) ? ['urlPublisher', book.publisher] : null; },
     sourceSiteTag(book) { const m = siteTags(book.tags); return m.length ? ['sourceSiteTag', m.join(', ')] : null; },
-    titleCleanup(book) { const c = cleanTitle(book.title, book.authors); return c !== book.title ? ['titleCleanup', c] : null; },
+    titleCleanup(book) { const c = cleanedTitle(book); return c !== book.title ? ['titleCleanup', c] : null; },
     metadataGap(book) { return book.publisher || book.comments || book.tags.length ? null : ['metadataGap', '']; },
     invalidISBN(book) { return book.isbn && isInvalidISBN(book.isbn) ? ['invalidISBN', book.isbn] : null; },
     invalidYear(book, now) {
@@ -362,6 +370,10 @@ export function createRules(input = {}) {
       const hint = seriesHint(book);
       return hint ? ['seriesFromTitle', `${hint.seriesName} #${hint.index}`] : null;
     },
+    periodical(book) {
+      const match = periodicalMatch(book.title, book.tags);
+      return match ? ['periodical', match.marker] : null;
+    },
     boxsetTitle(book) {
       if (book.tags.includes(BOXSET_TAG)) return null;
       const match = boxsetMatch(book.title);
@@ -369,7 +381,7 @@ export function createRules(input = {}) {
     },
   };
   const ORDER = ['spam', 'badPublisher', 'japanese', 'adult', 'nonChinese', 'tagSpam', 'urlPublisher', 'sourceSiteTag',
-    'titleCleanup', 'seriesFromTitle', 'metadataGap', 'invalidISBN', 'invalidYear', 'boxsetTitle'];
+    'titleCleanup', 'seriesFromTitle', 'metadataGap', 'invalidISBN', 'invalidYear', 'boxsetTitle', 'periodical'];
 
   /**
    * Evaluate one normalized book. `duplicate` evidence comes from a
@@ -400,7 +412,7 @@ export function createRules(input = {}) {
   function suggestedFix(book) {
     const fix = {};
     if (on('titleCleanup')) {
-      const title = cleanTitle(book.title, book.authors);
+      const title = cleanedTitle(book);
       if (title !== book.title) fix.title = title;
     }
     const removable = new Set([...(on('tagSpam') ? spamTags(book.tags) : []), ...(on('sourceSiteTag') ? siteTags(book.tags) : [])]);
@@ -419,7 +431,7 @@ export function createRules(input = {}) {
     return {
       ruleVersion: version,
       customized,
-      source: 'CalibreMate BookQualityEvaluator; seriesFromTitle and boxsetTitle are plugin rules built on CalibreMate SeriesVolumeParser and BoxsetKeywords',
+      source: 'CalibreMate BookQualityEvaluator; seriesFromTitle and boxsetTitle are plugin rules built on CalibreMate SeriesVolumeParser and BoxsetKeywords; periodical is a plugin rule for magazine and journal issues',
       levels: LEVELS,
       verdict: 'The most severe level among a book\'s findings; ok when there are none.',
       rules: RULES.map(rule => ({ ...rule, level: levelOf(rule.id), ...(levelOf(rule.id) !== rule.level ? { defaultLevel: rule.level } : {}),
@@ -438,11 +450,20 @@ export function createRules(input = {}) {
   return { version, customized, options: o, levelOf, evaluate, suggestedFix, catalog };
 }
 
+/**
+ * The cleaned title, except that cleanup never removes a periodical's issue
+ * marker (时间始于宇宙之前（〈环球科学〉时间专刊）keeps its bracket).
+ */
+function cleanedTitle(book) {
+  const cleaned = cleanTitle(book.title, book.authors);
+  return cleaned !== book.title && periodicalMatch(book.title) && !periodicalMatch(cleaned) ? book.title : cleaned;
+}
+
 // MARK: series from title
 
 /** A series and volume read from a title, for a book without a series; never for boxsets. */
 export function seriesHint(book) {
-  if (book.series || isExcludedCollectionTitle(book.title) || book.tags?.includes(BOXSET_TAG)) return null;
+  if (book.series || isExcludedCollectionTitle(book.title) || book.tags?.includes(BOXSET_TAG) || periodicalMatch(book.title, book.tags)) return null;
   const hint = parseSeriesVolume(book.title);
   if (!hint || !Number.isFinite(hint.index) || hint.index <= 0) return null;
   const name = hint.seriesName.trim();

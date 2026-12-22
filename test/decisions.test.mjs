@@ -49,6 +49,16 @@ test('proposals need reasons, valid decisions and a keeper per group', async () 
   assert.ok(parseDetails(r.card.details));
 });
 
+test('repeated books: the tool names them, the card keeps an identical row once', async () => {
+  const client = fakeClient(library());
+  const r = await proposeDecisions({ client, libraryId: 'library', items: [{ id: 3, decision: 'delete', reason: 'a' }, { id: 3, decision: 'keep', reason: 'b' }] });
+  assert.deepEqual(r, { status: 'duplicate_ids', ids: [3], hint: 'List each book once, with all its changes in one item.' });
+  const { card } = await proposeDecisions({ client, libraryId: 'library', items: [{ id: 3, decision: 'delete', reason: 'a' }, { id: 4, decision: 'keep', reason: 'k' }] });
+  const items = card.details.items;
+  assert.deepEqual(parseDetails({ ...card.details, items: [...items, items[0]] }).items.map(i => i.id), [3, 4]);
+  assert.equal(parseDetails({ ...card.details, items: [...items, { ...items[0], decision: 'keep' }] }), null);
+});
+
 test('choices must confirm deletions and keep a copy per group', async () => {
   const client = fakeClient(library());
   const { card } = await proposeDecisions({ client, libraryId: 'library', items: [

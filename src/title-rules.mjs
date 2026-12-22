@@ -659,3 +659,36 @@ export function complementaryPartKey(title) {
   const marker = volumeMarker(title);
   return marker.evidence === 'complementaryPart' ? marker.partKey : null;
 }
+
+// MARK: periodicals (plugin rule, not part of CalibreMate)
+
+// Issue markers in a title: a dated issue (2019年03月号, 2019年第3期, 2016年1月上半月刊),
+// a frequency word (月刊, 周刊, 合订本), a brand's special issue (〈环球科学〉时间专刊),
+// or an English volume/issue marker. A 杂志社 author alone is not enough: magazines
+// also publish books.
+const PERIODICAL_TITLE = [
+  /(?:19|20)\d{2}\s*年\s*(?:第\s*[0-9一二三四五六七八九十]{1,3}\s*期|(?:0?[1-9]|1[0-2])\s*月\s*(?:[上中下]\s*(?:半月|旬)?\s*)?(?:号|刊|期))/u,
+  /(?:19|20)\d{2}\s*[.\-/]\s*(?:0?[1-9]|1[0-2])\s*(?:期|号|刊)/u,
+  // A name before the frequency word (中国新闻周刊), and not a book about it (周刊编辑手记).
+  /\p{Script=Han}{2,}(?:双月刊|半月刊|月刊|周刊|旬刊|季刊|年刊)(?!编辑|研究|史|学|概论|简史)/u,
+  /合订本/u,
+  /[《〈][^》〉]{1,24}[》〉][^（）()]{0,12}?(?:专刊|特刊|增刊|合刊)/u,
+  /\b(?:Magazine|Weekly|Monthly|Quarterly)\b/u,
+  /\bVol(?:ume)?\.?\s*\d+\s*,?\s*(?:No|Issue)\.?\s*\d+/iu,
+  /[[【(（]\s*(?:19|20)\d{2}[.\-/](?:0?[1-9]|1[0-2])[.\-/](?:0?[1-9]|[12]\d|3[01])\s*[\]】)）]/u,
+];
+const PERIODICAL_TAGS = new Set(['期刊', '杂志', '期刊杂志', '杂志期刊', '报刊', 'magazine', 'magazines', 'periodical', 'periodicals']);
+
+/**
+ * Whether a book looks like an issue of a periodical, from its title or a
+ * periodical tag; `{ marker, by }` or null.
+ */
+export function periodicalMatch(title, tags = []) {
+  const text = String(title ?? '').normalize('NFKC');
+  for (const pattern of PERIODICAL_TITLE) {
+    const match = text.match(pattern);
+    if (match) return { marker: match[0].trim(), by: 'title' };
+  }
+  const tag = (Array.isArray(tags) ? tags : []).find(t => PERIODICAL_TAGS.has(String(t).trim().toLowerCase()));
+  return tag ? { marker: String(tag).trim(), by: 'tag' } : null;
+}

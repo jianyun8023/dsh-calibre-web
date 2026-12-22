@@ -529,3 +529,16 @@ test('real library: series volume hints', () => {
     { seriesName: 'Harry Potter', index: 2, marker: 'Vol. 2', confidence: 'high' });
   assert.equal(parseSeriesVolume('香港三部曲'), null);
 });
+
+test('periodicalMatch finds issues, special issues and periodical tags', async () => {
+  const { periodicalMatch } = await import('../src/title-rules.mjs');
+  for (const [title, marker] of [
+    ['《环球科学》2019年03月号', '2019年03月号'], ['读者 2016年第3期', '2016年第3期'], ['半月谈2016年1月上半月刊', '2016年1月上半月刊'],
+    ['时间始于宇宙之前（〈环球科学〉时间专刊）', '〈环球科学〉时间专刊'], ['三联生活周刊：专题', '三联生活周刊'], ['《读者》2019年合订本', '合订本'],
+    ['Nature Vol. 591, No. 7849', 'Vol. 591, No. 7849'], ['The Economist [2025-02-08]', '[2025-02-08]'],
+  ]) assert.equal(periodicalMatch(title)?.marker, marker, title);
+  for (const title of ['人类传奇：我们从何而来', '《科学美国人》10年精选第一辑', '开国大典：1949年10月1日', '黄埔军校第一期', '期刊编辑学概论', '周刊编辑手记', '2019年中国经济形势分析', '明朝那些事儿（第三部）']) {
+    assert.equal(periodicalMatch(title), null, title);
+  }
+  assert.deepEqual(periodicalMatch('某书', ['Magazine']), { marker: 'Magazine', by: 'tag' });
+});

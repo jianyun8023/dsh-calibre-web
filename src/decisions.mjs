@@ -24,7 +24,9 @@ export async function proposeDecisions({ client, libraryId, items, summary, sign
   if (!Array.isArray(items) || items.length === 0) return { status: 'no_items' };
   if (items.length > MAX_ITEMS) return { status: 'too_many_items', max: MAX_ITEMS };
   const ids = items.map(i => i?.id);
-  if (!ids.every(id => Number.isSafeInteger(id) && id > 0) || new Set(ids).size !== ids.length) return { status: 'invalid_ids' };
+  if (!ids.every(id => Number.isSafeInteger(id) && id > 0)) return { status: 'invalid_ids' };
+  const repeated = [...new Set(ids.filter((id, i) => ids.indexOf(id) !== i))];
+  if (repeated.length) return { status: 'duplicate_ids', ids: repeated, hint: 'List each book once, with all its changes in one item.' };
   const raw = await client.books(libraryId, ids, signal);
   const out = [];
   for (const item of items) {
@@ -79,11 +81,14 @@ export async function proposeDecisions({ client, libraryId, items, summary, sign
 export function parseDetails(value) {
   if (!value || typeof value !== 'object' || !LIBRARY.test(value.libraryId ?? '')) return null;
   if (!Array.isArray(value.items) || value.items.length === 0 || value.items.length > MAX_ITEMS) return null;
-  const seen = new Set();
+  const seen = new Map();
   const items = [];
   for (const item of value.items) {
-    if (!item || !Number.isSafeInteger(item.id) || item.id <= 0 || seen.has(item.id) || !DECISIONS.includes(item.decision)) return null;
-    seen.add(item.id);
+    if (!item || !Number.isSafeInteger(item.id) || item.id <= 0 || !DECISIONS.includes(item.decision)) return null;
+    // A repeated row is dropped when it says the same thing, and makes the card invalid otherwise.
+    const key = JSON.stringify([item.decision, item.group ?? null, item.changes ?? null]);
+    if (seen.has(item.id)) { if (seen.get(item.id) !== key) return null; continue; }
+    seen.set(item.id, key);
     if (item.group !== undefined && !GROUP.test(String(item.group))) return null;
     const changes = [];
     if (item.changes !== undefined) {

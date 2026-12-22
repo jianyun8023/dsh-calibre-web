@@ -22,6 +22,9 @@ const MAX_CHANGES = 10;
 const list = (value, max, itemMax) => Array.isArray(value) && value.length <= max && value.every(v => typeof v === 'string' && v.trim() && v.length <= itemMax)
   ? [...new Set(value.map(v => v.trim()))] : null;
 const isbnDigits = (value) => String(value ?? '').replace(/[\s-]/g, '').toUpperCase();
+const isRealIsbn = (digits) => /^(?:\d{9}[\dX]|\d{13})$/.test(digits) && !isInvalidISBN(digits);
+/** Where a value may come from; anything else (a web page, a guess) is refused. */
+export const EVIDENCE = /^(?:copyrightPage|opf|rules|current|catalog:[\w.-]{1,40})$/;
 const realDate = (iso) => {
   if (typeof iso !== 'string') return null;
   const d = new Date(iso);
@@ -56,7 +59,8 @@ export function normalizeValue(field, value) {
     case 'authors': { const v = list(value, 50, 200); return v?.length ? v : null; }
     case 'tags': return list(value, 100, 200);
     case 'languages': { const v = list(value, 10, 3); return v && v.every(c => /^[a-z]{2,3}$/.test(c)) ? v : null; }
-    case 'isbn': { const v = isbnDigits(value); return /^(?:\d{9}[\dX]|\d{13})$/.test(v) && !isInvalidISBN(v) ? v : null; }
+    // An empty value clears an ISBN field that holds something else, such as a shop code.
+    case 'isbn': { if (typeof value === 'string' && value.trim() === '') return ''; const v = isbnDigits(value); return isRealIsbn(v) ? v : null; }
     case 'pubdate': {
       if (typeof value === 'number' && Number.isInteger(value)) value = String(value);
       if (typeof value !== 'string') return null;
@@ -104,6 +108,8 @@ export async function proposeChanges({ client, libraryId, bookId, changes, summa
     const evidence = typeof change.evidence === 'string' ? change.evidence.trim().slice(0, 80) : '';
     const reason = typeof change.reason === 'string' ? change.reason.trim().slice(0, 300) : '';
     if (!evidence) return { status: 'evidence_required', field, hint: 'Name the evidence: copyrightPage, opf, catalog:<id>, rules, or current (only to normalize the existing value).' };
+    if (!EVIDENCE.test(evidence)) return { status: 'invalid_evidence', field, evidence,
+      hint: 'Evidence must be copyrightPage, opf, catalog:<id from calibre_catalog_lookup>, rules, or current. Web search results are not evidence; leave the field out instead.' };
     const from = currentValue(raw, field);
     if (same(field, from, to)) continue;
     if (field === 'seriesIndex' && !(seen.has('series') ? normalizeValue('series', changes.find(c => c.field === 'series')?.value) : currentValue(raw, 'series'))) {
@@ -111,7 +117,8 @@ export async function proposeChanges({ client, libraryId, bookId, changes, summa
     }
     // Identity overwrites start unticked, completions ticked (CalibreMate review defaults).
     const empty = from === '' || from === null || isPlaceholder(from) ||
-      (Array.isArray(from) && (from.length === 0 || from.every(isPlaceholder)));
+      (Array.isArray(from) && (from.length === 0 || from.every(isPlaceholder))) ||
+      (field === 'isbn' && !isRealIsbn(from));
     out.push({ field, from, to, evidence, reason, selected: !(IDENTITY.has(field) && !empty) });
   }
   if (out.length === 0) return { status: 'nothing_to_change', note: 'Every proposed value equals the current one.' };
@@ -130,13 +137,15 @@ export function parseDetails(value) {
   if (!value || typeof value !== 'object' || !LIBRARY.test(value.libraryId ?? '')) return null;
   if (!Number.isSafeInteger(value.bookId) || value.bookId <= 0) return null;
   if (!Array.isArray(value.changes) || value.changes.length === 0 || value.changes.length > MAX_CHANGES) return null;
-  const seen = new Set();
+  const seen = new Map();
   const changes = [];
   for (const c of value.changes) {
-    if (!c || !FIELDS.includes(c.field) || seen.has(c.field)) return null;
-    seen.add(c.field);
+    if (!c || !FIELDS.includes(c.field)) return null;
     const to = normalizeValue(c.field, c.to);
     if (to === null) return null;
+    // A field repeated with the same value is kept once; with another value the card is invalid.
+    if (seen.has(c.field)) { if (seen.get(c.field) !== JSON.stringify(to)) return null; continue; }
+    seen.set(c.field, JSON.stringify(to));
     changes.push({ field: c.field, from: c.from ?? null, to, evidence: String(c.evidence ?? '').slice(0, 80), reason: String(c.reason ?? '').slice(0, 300), selected: c.selected !== false });
   }
   return { libraryId: value.libraryId, bookId: value.bookId, bookTitle: String(value.bookTitle ?? '').slice(0, 200), changes };
@@ -154,7 +163,12 @@ function setFieldsFor(changes, raw) {
   const out = {};
   for (const { field, to } of changes) {
     switch (field) {
-      case 'isbn': out.identifiers = { ...(raw?.identifiers && typeof raw.identifiers === 'object' ? raw.identifiers : {}), isbn: to }; break;
+      // Calibre replaces the whole identifier map, so keep the others and drop isbn to clear it.
+      case 'isbn': {
+        const { isbn: _old, ...others } = raw?.identifiers && typeof raw.identifiers === 'object' ? raw.identifiers : {};
+        out.identifiers = to ? { ...others, isbn: to } : others;
+        break;
+      }
       // Calibre keeps the month of a partial date stable by storing mid-month.
       case 'pubdate': out.pubdate = (to.length === 4 ? `${to}-01-15` : to.length === 7 ? `${to}-15` : to) + 'T12:00:00+00:00'; break;
       case 'seriesIndex': out.series_index = to; break;

@@ -48,7 +48,8 @@ dsh plugin --profile desktop add dsh-calibre-web
 
 | 工具 | 作用 |
 |---|---|
-| `calibre_current_page` | 读取书库面板的当前状态：书库、虚拟书库、搜索、排序、筛选、页码、总数、本页书籍 ID、已选的书、打开的书 |
+| `calibre_current_page` | 读取面板当前显示的内容：搜索、筛选、页码、选中的书，以及打开的书和它下方列出的同丛书、同作者的书 |
+| `calibre_search` | 按 Calibre 搜索语法查书，只返回结果，不改动面板 |
 | `calibre_get_book` | 按 ID 读取一本书的元数据、简介、自定义列和质量结果 |
 | `calibre_navigate` | 操作书库面板：搜索、翻页、跳页、排序、每页数量、虚拟书库、按审查结论筛选、选择书籍、打开详情、返回列表、后退、切换书库、刷新 |
 | `calibre_quality_rules` | 当前生效的规则、等级、词表和评分方式 |
@@ -65,9 +66,12 @@ dsh plugin --profile desktop add dsh-calibre-web
 
 规则移植自 CalibreMate（`calibre-app` 的 `BookQualityEvaluator`，规则版本 2），代码在 `src/quality.mjs`。书名归一化、丛书卷次识别、套装关键词和重复分组移植自 `DuplicateFingerprint`、`SeriesVolumeParser`、`SeriesVolumeDetector`、`BoxsetKeywords`，代码在 `src/title-rules.mjs`。版权页读取移植自 `EPUBMetadataReader`（`src/epub-evidence.mjs`），豆瓣查询移植自 `DoubanScraper`（`src/douban.mjs`）。
 
-插件在 CalibreMate 规则之外加了两条，规则版本因此是 `2.1`：
+插件在 CalibreMate 规则之外加了三条，规则版本因此是 `2.2`：
 - 「书名含卷次但未设丛书」：例如《明朝那些事儿（第三部）》，会建议设丛书「明朝那些事儿」、序号 3。
 - 「疑似套装书」：书名含套装、全集、全N册等，且没有 `cm_boxset` 标签。
+- 「期刊/杂志」：书名带刊期（《环球科学》2019年03月号、2016年第3期、上半月刊、〈环球科学〉时间专刊、合订本、Vol. 3, No. 2），或标签是期刊、杂志、Magazine。默认待复核。杂志社出版的普通图书不算。
+
+书名清理不会删掉期刊的刊期标记；书名里已经写了册数时，也不会再从后面的宣传语里补一个册数（CalibreMate 原规则会补）。
 
 两边修改规则时需要同步，并升级 `RULE_VERSION` 或 `EXTENSION_VERSION`。设置改过规则后，版本号带上配置指纹，例如 `2.1+ab12cd34`。
 
@@ -80,7 +84,9 @@ dsh plugin --profile desktop add dsh-calibre-web
 - 写入有四条路径，都需要操作者是书库所有者，AI 不能直接改书或删书：
   - 处置卡片：AI 对每本书给出删除、修改或保留的建议和理由，你可以逐本改选。删除要先勾选「我确认把这 N 本书移到 Calibre 回收站」才能执行。同一重复组至少保留一本，卡片和插件都会检查。执行前插件重新读取每本书，卡片生成后被改过的书会跳过。删除走 Calibre 的 `cdb/delete-books`，书进入书库的 `.caltrash`，可在 Calibre 桌面版恢复。删除需要在设置里打开「允许删除书籍」，修改需要打开写回。
   - 批量修正卡片：只改书名、标签、出版社、丛书和序号，需要打开写回，会话不能是只读模式。
-  - 元数据修改卡片：逐项勾选，每项只在当前值仍等于卡片显示的值时才写入，写后读回核对。作者、书名、ISBN 原本有值时默认不勾选；原值是「未知」「Unknown」这类占位名时视为空，默认勾选。
+  - 元数据修改卡片：逐项勾选，每项只在当前值仍等于卡片显示的值时才写入，写后读回核对。作者、书名、ISBN 原本有值时默认不勾选；原值是「未知」「Unknown」这类占位名时视为空，默认勾选。ISBN 字段里存的不是 ISBN（比如渠道编号）时，卡片可以把它清空，其他标识符保留。
+  - 每项修改都要注明证据：版权页、OPF、豆瓣候选（`catalog:<id>`）或审查规则。网页搜索结果不算证据，插件会拒绝。
+  - 卡片里同一本书或同一个字段重复出现、内容又相同时，插件按一条处理；内容不一致时，卡片会说明哪里有误，并提示让 AI 重新生成。
   - 你在详情页编辑并保存，需要打开写回。
 - AI 拿不准该怎么处置时（例如留哪一本、某种语言要不要收），会先用 DSH 的提问卡片问你，再给处置卡片。
 - 写入需要 Calibre 允许：有写权限的账号，或者在匿名访问时用 `--trusted-ips` 放行 DSH 所在机器的 IP（例如 `--trusted-ips 192.168.1.20`，可以写网段）。同一台机器也可以用 `--enable-local-write`。
@@ -105,11 +111,7 @@ git push --follow-tags
 
 Release 工作流（`.github/workflows/release.yml`）核对标签与版本一致、重跑检查，用 npm 可信发布（trusted publishing，不需要 token）发布到 npm，再把 tgz 发到 GitHub Release。正式版打 `latest` 标签，DSH 只把它当作更新；带 `-` 的版本（如 `0.8.0-rc.1`）打 `next` 标签，并在 GitHub 上标为预发布。重跑工作流时，npm 上已有的版本会跳过。
 
-第一次发布前要做一次性设置：
-
-1. npm 不允许可信发布创建新包，所以第一个版本要手动发布：`npm login`，然后在这个仓库的干净检出里运行 `npm publish --access public`。
-2. 在 npmjs.com 上打开这个包的 **Settings → Trusted Publisher**，选 GitHub Actions，填 `jianyun8023`、`dsh-calibre-web`、`release.yml`。
-3. 推送同版本的标签，工作流会跳过 npm 发布，只创建 GitHub Release。之后的版本都由工作流发布。
+npm 上的可信发布者配置为仓库 `jianyun8023/dsh-calibre-web` 的 `release.yml`（npmjs.com 包页 **Settings → Trusted Publisher**，或 `npx npm@11 trust list dsh-calibre-web`）。改仓库名或工作流文件名时要同步改这个配置，否则发布会失败。
 
 `preview-web.sh` 用临时 DSH 配置启动 Web 版，不改动 `~/.dsh`，退出时删除临时配置。用 `DSH_WEB_HOST=<局域网 IP>` 可以从其他电脑访问（明文 HTTP，只在可信网络里用）。
 

@@ -92,7 +92,7 @@ export function applyCard(libraryId, flagged) {
   };
   return {
     books: books.length,
-    note: 'To let the user apply these fixes, end your final answer with this block copied exactly. The chat shows it as a confirmation card and writes nothing until the user clicks. Do not describe the fixes as applied.',
+    note: 'To let the user apply these fixes, end your final answer with this block copied exactly: do not rebuild or edit it, since an edited card can be refused. The chat shows it as a confirmation card and writes nothing until the user clicks. Do not describe the fixes as applied, and do not repeat its rows as a table.',
     block: '```action-card\n' + JSON.stringify(card) + '\n```',
   };
 }

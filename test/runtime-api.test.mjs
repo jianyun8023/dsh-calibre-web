@@ -7,6 +7,8 @@ import { createRuntime } from '../src/runtime.mjs';
 import { createLibraryView } from '../src/library-view.mjs';
 import { API_PREFIX, createApiResource, createEditHandler, createNavigateHandler, plainText } from '../src/http-api.mjs';
 import { commentsHtml, parseChanges } from '../src/edit-book.mjs';
+import { apply as applyPlugin } from '../src/dsh-plugin.mjs';
+import { FILTER_SCAN_LIMIT } from '../src/library-view.mjs';
 
 const BOOKS = {
   1: { title: 'T', authors: ['A'], tags: ['免费送书'], languages: ['zho'], cover: '/x', comments: '<p>第一段</p><p>二&amp;三<script>x</script></p>',
@@ -54,6 +56,8 @@ async function calibre(t) {
     if (url.pathname.startsWith('/ajax/search/')) {
       const query = url.searchParams.get('query') ?? '';
       if (query === 'tags:(') return res.writeHead(500).end('bad');
+      // A library bigger than what the verdict filter reads.
+      if (query === 'big') return send({ total_num: 99999, book_ids: [1, 3, 5].slice(Number(url.searchParams.get('offset')), Number(url.searchParams.get('offset')) + Number(url.searchParams.get('num'))) });
       const all = query.startsWith('series:') ? [1, 3] : query.startsWith('authors:') ? [5, 1] : query ? [3] : url.searchParams.get('vl') ? [4] : [1, 2, 3, 4, 5];
       const offset = Number(url.searchParams.get('offset')), num = Number(url.searchParams.get('num'));
       return send({ total_num: all.length, book_ids: all.slice(offset, offset + num) });
@@ -267,4 +271,37 @@ test('change parsing maps form values to Calibre values', () => {
   assert.equal(parseChanges({ languages: ['中文'] }).error, 'invalid_value');
   assert.equal(parseChanges({ authors: [] }).error, 'invalid_value');
   assert.equal(parseChanges({ title: '' }).error, 'invalid_value');
+});
+
+test('tools: search leaves the panel alone; the page reports the open book and a partial filter', async (t) => {
+  const { baseUrl, seen } = await calibre(t);
+  const tools = {};
+  const ctx = { tools: { register(d) { tools[d.name] = d; return () => {}; } }, on() {}, effect() {}, inject() {}, get() {} };
+  applyPlugin(ctx, { baseUrl, libraryId: 'library' });
+  const run = async (name, args = {}) => JSON.parse(await tools[name].execute(args, { signal: new AbortController().signal }));
+  for (let i = 0; i < 50 && (await run('calibre_current_page')).status !== 'ok'; i++) await new Promise(r => setTimeout(r, 20));
+
+  const before = await run('calibre_current_page');
+  const found = await run('calibre_search', { query: 'authors:"=A"', num: 5 });
+  assert.equal(found.status, 'ok');
+  assert.deepEqual(found.books.map(b => b.id), [5, 1]);
+  assert.equal(found.books[1].series, 'S');
+  assert.equal(found.note, 'The panel did not change.');
+  assert.deepEqual(await run('calibre_current_page'), before, 'searching did not move the panel');
+  assert.equal((await run('calibre_search', { query: 'x', sort: 'nope.asc' })).status, 'unsupported_sort');
+  assert.equal((await run('calibre_search', { query: 'tags:(' })).status, 'invalid_query');
+
+  await run('calibre_navigate', { action: 'detail', value: '1' });
+  const page = await run('calibre_current_page');
+  assert.equal(page.openBook.title, 'T');
+  assert.deepEqual(page.openBook.shownBelow.map(s => [s.heading, s.books.map(b => b.id)]), [['同丛书', [3]], ['A的其他书', [5]]]);
+  assert.ok(seen.some(u => u.startsWith('/ajax/search/library') && u.includes('series')), 'related books come from the same searches as the panel');
+  assert.equal(page.filterNote, undefined);
+
+  await run('calibre_navigate', { action: 'list' });
+  await run('calibre_navigate', { action: 'search', value: 'big' });
+  const filtered = await run('calibre_navigate', { action: 'filter', value: 'problem' });
+  assert.equal(filtered.filterOf, 99999);
+  assert.match(filtered.filterNote, /^Only the first 3 of 99999 books/);
+  assert.ok(FILTER_SCAN_LIMIT >= 3);
 });

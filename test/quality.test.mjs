@@ -94,8 +94,8 @@ test('Calibre records map onto rule fields', () => {
 
 test('the default catalog matches CalibreMate', () => {
   const catalog = ruleCatalog();
-  assert.equal(catalog.rules.length, 17, '15 CalibreMate rules plus seriesFromTitle and boxsetTitle');
-  assert.equal(catalog.ruleVersion, '2.1');
+  assert.equal(catalog.rules.length, 18, '15 CalibreMate rules plus seriesFromTitle, boxsetTitle and periodical');
+  assert.equal(catalog.ruleVersion, '2.2');
   assert.equal(catalog.customized, false);
   assert.equal(catalog.score.dimensions.reduce((sum, d) => sum + d.maximum, 0), 100);
 });
@@ -105,7 +105,7 @@ test('rule levels and word lists come from settings', () => {
   assert.ok(rules(english).includes('nonChinese'));
   const allowEnglish = createRules({ languages: ['zho', 'eng'] });
   assert.equal(allowEnglish.evaluate(english).verdict, 'ok');
-  assert.notEqual(allowEnglish.version, '2.1');
+  assert.notEqual(allowEnglish.version, '2.2');
 
   const off = createRules({ levels: { tagSpam: 'off' } });
   const spam = makeBook({ tags: ['免费送书', '技术'] });
@@ -164,4 +164,22 @@ test('series from title and boxset titles', () => {
   assert.equal(r.suggestedFix(box), null, 'boxsets get no series guess');
   assert.equal(r.evaluate(makeBook({ title: '三体全集（套装共3册）', tags: ['cm_boxset'] })).verdict, 'ok', 'tagged boxsets are routed already');
   assert.equal(createRules({ levels: { seriesFromTitle: 'off', boxsetTitle: 'off' } }).evaluate(box).verdict, 'ok');
+});
+
+test('periodicals are flagged for review and keep their issue marker', () => {
+  const r = createRules();
+  const issue = makeBook({ title: '《环球科学》2019年03月号', authors: ['环球科学'] });
+  assert.deepEqual(r.evaluate(issue).issues.map(i => [i.rule, i.detail]), [['periodical', '2019年03月号']]);
+  assert.equal(r.evaluate(issue).verdict, 'review');
+  const special = makeBook({ title: '时间始于宇宙之前（〈环球科学〉时间专刊）' });
+  assert.deepEqual(r.evaluate(special).issues.map(i => i.rule), ['periodical'], 'no title cleanup that drops the special-issue marker');
+  assert.equal(r.suggestedFix(special), null);
+  assert.equal(r.evaluate(makeBook({ title: '人类传奇', authors: ['《环球科学》杂志社'] })).verdict, 'ok', 'a magazine publisher alone is not a periodical');
+  assert.equal(r.evaluate(makeBook({ title: '某书', tags: ['杂志'] })).issues[0].rule, 'periodical');
+  assert.equal(createRules({ levels: { periodical: 'off' } }).evaluate(issue).verdict, 'ok');
+});
+
+test('title cleanup does not repeat a volume count already in the title', () => {
+  assert.equal(cleanTitle('译文纪实大套装·2020版（套装共39册）【囊括普利策奖非虚构图书、NHK采访组一手资料等译文纪实系列作品共计39部】'), '译文纪实大套装·2020版（套装共39册）');
+  assert.equal(cleanTitle('某某文集【收录作者全部作品共计12部，精装典藏】'), '某某文集（12部）', 'a count from the blurb is still kept when the title has none');
 });

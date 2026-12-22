@@ -7,17 +7,27 @@ import { APPLY_ACTION, MAX_CARD_BOOKS } from './audit.mjs';
 import { CalibreError } from './calibre-client.mjs';
 
 const LIBRARY = /^[\w.-]{1,80}$/;
+const canonical = (fix) => JSON.stringify(Object.keys(fix ?? {}).sort().map(key => [key, fix[key]]));
 const isString = (value, max) => typeof value === 'string' && value.length <= max;
 
-/** Validate card details; null when anything is out of shape. */
+/**
+ * Validate card details; null when anything is out of shape. A book listed
+ * twice with the same changes is kept once (models sometimes repeat a row
+ * when copying a card); listed twice with different changes, the card is
+ * invalid.
+ */
 export function parseDetails(value) {
   if (!value || typeof value !== 'object' || !LIBRARY.test(value.libraryId ?? '')) return null;
-  if (!Array.isArray(value.books) || value.books.length === 0 || value.books.length > MAX_CARD_BOOKS) return null;
-  const seen = new Set();
+  if (!Array.isArray(value.books) || value.books.length === 0) return null;
+  const seen = new Map();
   const books = [];
   for (const book of value.books) {
-    if (!book || !Number.isSafeInteger(book.id) || book.id <= 0 || seen.has(book.id)) return null;
-    seen.add(book.id);
+    if (!book || !Number.isSafeInteger(book.id) || book.id <= 0) return null;
+    if (seen.has(book.id)) {
+      if (seen.get(book.id) !== canonical(book.changes)) return null;
+      continue;
+    }
+    seen.set(book.id, canonical(book.changes));
     const changes = book.changes;
     if (!changes || typeof changes !== 'object' || Array.isArray(changes)) return null;
     const keys = Object.keys(changes);
@@ -29,7 +39,7 @@ export function parseDetails(value) {
     if ('tags' in changes && (!Array.isArray(changes.tags) || changes.tags.length > 100 || !changes.tags.every(tag => isString(tag, 200)))) return null;
     books.push({ id: book.id, title: isString(book.title, 500) ? book.title : '', changes: { ...changes } });
   }
-  return { libraryId: value.libraryId, books };
+  return books.length <= MAX_CARD_BOOKS ? { libraryId: value.libraryId, books } : null;
 }
 
 /** Duck-typed stand-in for the zod schema the action-card service calls `safeParse` on. */
@@ -40,7 +50,6 @@ export const detailsSchema = {
   },
 };
 
-const canonical = (fix) => JSON.stringify(Object.keys(fix ?? {}).sort().map(key => [key, fix[key]]));
 const sameSet = (a, b) => a.length === b.length && [...a].sort().join('\u0000') === [...b].sort().join('\u0000');
 
 function confirmed(changes, raw) {
