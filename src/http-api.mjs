@@ -14,7 +14,10 @@ export const NAVIGATE_PATH = API_PREFIX + '/navigate';
 export const EDIT_PATH = API_PREFIX + '/edit';
 export const SESSION_PATH = API_PREFIX + '/session';
 const LIBRARY = /^[\w.-]{1,80}$/;
-const THUMB_SIZES = { small: '160x240', large: '400x600' };
+// Cover widths the client may ask for; heights keep the 2:3 cover shape. A
+// short list bounds how many resized copies Calibre keeps per cover.
+export const THUMB_WIDTHS = [160, 320, 480, 640];
+const THUMB_ALIASES = { small: 160, large: 480 };
 const SUGGEST_FIELDS = [['authors', '作者'], ['tags', '标签'], ['series', '丛书'], ['publisher', '出版方']];
 const NAMES_MS = 10 * 60 * 1000;
 const RELATED = 12;
@@ -209,8 +212,9 @@ export function createApiResource(runtime, view) {
       if (route[0] === 'thumb' && route.length === 3) {
         const [, library, idText] = route;
         const id = Number(idText);
-        const size = THUMB_SIZES[q.get('size') ?? 'small'];
-        if (!LIBRARY.test(library) || !Number.isSafeInteger(id) || id <= 0 || !size) return json(400, { error: 'invalid_request' });
+        const width = q.has('w') ? Number(q.get('w')) : THUMB_ALIASES[q.get('size') ?? 'small'];
+        if (!LIBRARY.test(library) || !Number.isSafeInteger(id) || id <= 0 || !THUMB_WIDTHS.includes(width)) return json(400, { error: 'invalid_request' });
+        const size = `${width}x${width * 3 / 2}`;
         const client = runtime.client();
         const upstream = await client.request(new URL(`get/thumb/${id}/${encodeURIComponent(library)}?sz=${size}`, client.base),
           { signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]) });

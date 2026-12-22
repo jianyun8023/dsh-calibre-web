@@ -119,7 +119,7 @@ test('runtime follows configuration changes and reports status', async (t) => {
 });
 
 test('the API admits only the owner and returns bounded book cards', async (t) => {
-  const { get } = await setup(t);
+  const { get, seen } = await setup(t);
   assert.equal((await get('/status', { principal: { kind: 'liveshare' } })).status, 403);
   assert.equal((await get('/status', null)).status, 403);
   assert.equal((await get('/status')).status, 200);
@@ -133,6 +133,9 @@ test('the API admits only the owner and returns bounded book cards', async (t) =
   assert.deepEqual((await (await get('/libraries')).json()).libraries, { library: 'Books', other: 'Other' });
   assert.equal((await get('/thumb/library/1')).headers.get('content-type'), 'image/jpeg');
   assert.equal((await get('/thumb/library/1?size=huge')).status, 400);
+  assert.equal((await get('/thumb/library/1?w=320')).status, 200);
+  assert.equal((await get('/thumb/library/1?w=300')).status, 400, 'only the listed widths');
+  assert.ok(seen.some(u => u.endsWith('/get/thumb/1/library?sz=320x480')), 'width maps to a 2:3 box');
   assert.equal((await get('/thumb/library/2')).status, 404, 'non-image upstream content is not served');
   assert.equal((await get('/nope')).status, 404);
 });

@@ -292,7 +292,15 @@ window.__ModuleLoader__.load({
       if (!response.ok) throw Object.assign(new Error(body.error || 'HTTP ' + response.status), { code: body.error || 'http_' + response.status });
       return body;
     }
-    const thumbUrl = (libraryId, id, size = 'small') => apiUrl(`thumb/${encodeURIComponent(libraryId)}/${id}${size === 'large' ? '?size=large' : ''}`);
+    // The browser picks a width from the cover's display size and the screen's pixel density.
+    const THUMB_WIDTHS = [160, 320, 480, 640];
+    const thumbUrl = (libraryId, id, width = 160) => apiUrl(`thumb/${encodeURIComponent(libraryId)}/${id}?w=${width}`);
+    const thumbProps = (libraryId, id, display) => ({
+      src: thumbUrl(libraryId, id),
+      srcSet: THUMB_WIDTHS.map(w => `${thumbUrl(libraryId, id, w)} ${w}w`).join(', '),
+      // "auto" lets the browser use the lazy image's laid-out width; others fall back to the estimate.
+      sizes: `auto, ${display}px`,
+    });
     async function post(path, body) {
       const response = await fetch(apiUrl(path), { method: 'POST', credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -346,7 +354,7 @@ window.__ModuleLoader__.load({
       const [failed, setFailed] = useState(false);
       const className = 'dcw-cover' + (large ? ' dcw-cover-lg' : '');
       if (!hasCover || failed || !LIBRARY.test(libraryId || '')) return h('span', { className, 'aria-hidden': true });
-      return h('img', { className, src: thumbUrl(libraryId, id), alt: '', loading: 'lazy', onError: () => setFailed(true) });
+      return h('img', { className, ...thumbProps(libraryId, id, large ? 76 : 30), alt: '', loading: 'lazy', onError: () => setFailed(true) });
     }
 
     function CountChips({ counts }) {
@@ -712,7 +720,7 @@ window.__ModuleLoader__.load({
           const outcome = outcomeOf(item.id);
           return h(Fragment, { key: item.id }, groupHead,
             h('div', { className: 'dcl-decision', 'data-choice': choice },
-              h(BookCover, { libraryId: details.libraryId, book: { id: item.id, title: item.title } }),
+              h(BookCover, { libraryId: details.libraryId, book: { id: item.id, title: item.title }, display: 44 }),
               h('div', { className: 'dcl-decision-main' },
                 h('div', { className: 'dcl-proposal-head' },
                   h('button', { type: 'button', className: 'dcl-link-strong', onClick: () => library.navigate('detail', item.id) }, item.title || `#${item.id}`),
@@ -904,11 +912,12 @@ window.__ModuleLoader__.load({
     const ui = createStore({ mode: stored('mode', 'grid'), sidebar: stored('sidebar', window.innerWidth >= 1440), drawer: false });
     const setUi = (patch) => { ui.set(patch); for (const [k, v] of Object.entries(patch)) store(k, v); };
 
-    function BookCover({ libraryId, book, size = 'small', badge }) {
+    /** `display` is the cover's usual width in CSS pixels. */
+    function BookCover({ libraryId, book, display = 160, badge }) {
       const [failed, setFailed] = useState(false);
       const show = book.hasCover !== false && !failed && LIBRARY.test(libraryId || '');
       return h('span', { className: 'dcl-cover' },
-        show ? h('img', { src: thumbUrl(libraryId, book.id, size), alt: '', loading: 'lazy', decoding: 'async', onError: () => setFailed(true) })
+        show ? h('img', { ...thumbProps(libraryId, book.id, display), alt: '', loading: 'lazy', decoding: 'async', onError: () => setFailed(true) })
           : h('span', { className: 'dcl-cover-fallback', 'aria-hidden': true }, book.title || `#${book.id}`),
         badge ? h('span', { className: 'dcl-badge' }, badge) : null);
     }
@@ -980,7 +989,7 @@ window.__ModuleLoader__.load({
         h('tbody', null, ...page.books.filter(b => !b.missing).map(book => h('tr', { key: book.id, 'data-selected': selection.set.has(book.id) || undefined },
           h('td', { className: 'dcl-col-check' }, h('input', { type: 'checkbox', checked: selection.set.has(book.id), 'aria-label': `选择《${book.title}》`,
             onChange: () => {}, onClick: e => selection.toggle(book, e) })),
-          h('td', { className: 'dcl-col-cover' }, h(BookCover, { libraryId: page.view.libraryId, book })),
+          h('td', { className: 'dcl-col-cover' }, h(BookCover, { libraryId: page.view.libraryId, book, display: 28 })),
           h('td', null, h('button', { type: 'button', className: 'dcl-link-strong', onClick: () => library.navigate('detail', book.id) }, book.title || `#${book.id}`)),
           h('td', { className: 'dcw-secondary' }, book.authors?.join('、')),
           h('td', { className: 'dcw-secondary' }, book.series ? `${book.series}${book.seriesIndex ? ` #${book.seriesIndex}` : ''}` : ''),
@@ -1210,7 +1219,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'dcw-head' }, h('h3', null, title), more ? h('button', { type: 'button', className: 'dcw-link dcw-muted', onClick: more }, '查看全部') : null),
         h('div', { className: 'dcl-related' }, ...books.map(book => h('button', { key: book.id, type: 'button', className: 'dcl-related-item',
           onClick: () => library.navigate('detail', book.id), title: book.title },
-          h(BookCover, { libraryId, book }), h('span', { className: 'dcl-tile-title' }, book.title),
+          h(BookCover, { libraryId, book, display: 96 }), h('span', { className: 'dcl-tile-title' }, book.title),
           book.seriesIndex && title === '同丛书' ? h('span', { className: 'dcl-tile-sub' }, `#${book.seriesIndex}`) : null))));
     }
 
@@ -1245,7 +1254,7 @@ window.__ModuleLoader__.load({
       return h('article', { className: 'dcl-detail' },
         h('div', { className: 'dcl-detail-nav' }, h(Button, { disabled: busy, onClick: () => library.navigate('list') }, '← 返回列表')),
         h('div', { className: 'dcl-detail-head' },
-          h('div', { className: 'dcl-detail-cover' }, h(BookCover, { libraryId, book, size: 'large' })),
+          h('div', { className: 'dcl-detail-cover' }, h(BookCover, { libraryId, book, display: 180 })),
           h('div', { className: 'dcl-detail-main' },
             h('h2', null, book.title || `#${book.id}`),
             book.authors?.length ? h('div', { className: 'dcl-detail-authors' }, ...book.authors.map((a, i) => h(Fragment, { key: a },
