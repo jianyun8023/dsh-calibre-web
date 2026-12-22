@@ -1,6 +1,6 @@
 {
   "name": "dsh-calibre-web",
-  "version": "0.1.3",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -14,7 +14,7 @@
     "@deepseek-ai/dsh-tools": "0.3.0-rc.4",
     "@deepseek-ai/schemastery": "3.20.1"
   },
-  "description": "Native Calibre book browser and read-only context tools for DeepSeek Harness",
+  "description": "Calibre library browser, book and audit cards, configurable CalibreMate quality rules, and confirmed fix write-back for DeepSeek Harness",
   "main": "./src/dsh-plugin.mjs",
   "exports": {
     ".": "./src/dsh-plugin.mjs",
@@ -33,11 +33,19 @@
     "client": {
       "platform": "web",
       "inject": [
+        "@deepseek-ai/dsh-api-remotes",
+        "@deepseek-ai/dsh-api-session-controller",
+        "@deepseek-ai/dsh-api-settings-controller",
+        "@deepseek-ai/dsh-client-locale",
         "@deepseek-ai/dsh-client-shortcuts",
-        "@deepseek-ai/dsh-client-ui-sidebar-right",
-        "@deepseek-ai/dsh-client-ui-sidebar-browser",
+        "@deepseek-ai/dsh-client-ui-action-cards",
+        "@deepseek-ai/dsh-client-ui-chat",
+        "@deepseek-ai/dsh-client-ui-conversation",
         "@deepseek-ai/dsh-client-ui-layout",
-        "@deepseek-ai/dsh-client-ui-sidebar"
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-tool",
+        "@deepseek-ai/dsh-client-ui-workspace"
       ]
     }
   }
