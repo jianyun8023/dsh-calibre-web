@@ -6,16 +6,16 @@
 
 | | |
 |---|---|
-| ![列表视图与分类栏](https://raw.githubusercontent.com/jianyun8023/dsh-calibre-web/main/docs/images/list.webp) | ![书籍详情：封面、字段、质量评分和同丛书](https://raw.githubusercontent.com/jianyun8023/dsh-calibre-web/main/docs/images/detail.webp) |
-| 列表视图与分类栏 | 书籍详情 |
-| ![AI 读取版权页后给出的元数据修改卡片](https://raw.githubusercontent.com/jianyun8023/dsh-calibre-web/main/docs/images/ai-review.webp) | ![AI 对整页问题书给出的处置卡片](https://raw.githubusercontent.com/jianyun8023/dsh-calibre-web/main/docs/images/decisions.webp) |
+| ![深色模式下的列表视图与分类栏](https://raw.githubusercontent.com/jianyun8023/dsh-calibre-web/main/docs/images/list.webp) | ![书籍详情：封面、出版信息、简介和质量评分](https://raw.githubusercontent.com/jianyun8023/dsh-calibre-web/main/docs/images/detail.webp) |
+| 深色模式下的列表视图与分类栏 | 书籍详情 |
+| ![AI 读取版权页后给出的元数据修改卡片](https://raw.githubusercontent.com/jianyun8023/dsh-calibre-web/main/docs/images/ai-review.webp) | ![两本书的保留与删除建议](https://raw.githubusercontent.com/jianyun8023/dsh-calibre-web/main/docs/images/decisions.webp) |
 | AI 读版权页、查豆瓣后给出修改卡片，逐项勾选后写入 | 处置卡片：逐本选删除、修改或保留，确认后执行 |
 | ![编辑元数据](https://raw.githubusercontent.com/jianyun8023/dsh-calibre-web/main/docs/images/edit.webp) | ![详情页删除确认](https://raw.githubusercontent.com/jianyun8023/dsh-calibre-web/main/docs/images/delete.webp) |
 | 编辑元数据，保存栏固定在底部 | 详情页删除，书移到 Calibre 回收站 |
 
 ![设置 → Calibre 书库](https://raw.githubusercontent.com/jianyun8023/dsh-calibre-web/main/docs/images/settings.webp)
 
-截图来自本地测试书库，书目和封面是生成的示例数据。
+截图来自本地测试书库。书目、封面和 AI 建议均为演示数据。
 
 ## 安装
 
@@ -47,9 +47,10 @@ dsh plugin --profile desktop add dsh-calibre-web
 
 ## 界面
 
+- **布局**：宽屏可以用标题栏的「AI 对话」收起或展开右侧对话。窄屏默认显示书库，点「AI 对话」切换到对话，点「返回书库」继续浏览。点「让 AI 审查」会自动展开对话并填入草稿，仍需你确认发送。
 - **浏览**：网格和列表两种视图；搜索框支持 Calibre 搜索语法，输入时会提示匹配的作者、标签、丛书和出版方；按 Calibre 的全部可排序字段排序，列表视图点表头即可排序；可切换书库和虚拟书库；可跳页，每页 24、48 或 96 本。
 - **分类**：左侧按作者、标签、丛书、出版方、语言、评分和已存搜索浏览，显示数量，可按数量或名称排序，可筛选，可加载更多。窄窗口时分类栏变成抽屉。
-- **审查**：可按审查结论筛选（有问题、待删除、待修正、待复核、合格），会检查当前搜索结果的前 5000 本。勾选封面多选书籍（按住 Shift 可连选），点“让 AI 审查所选”，会把请求写进右侧对话框，你确认后再发送。标题栏显示本页的质量统计。
+- **审查**：可按审查结论筛选（有问题、待删除、待修正、待复核、合格），会检查当前搜索结果的前 5000 本。勾选封面多选书籍（按住 Shift 可连选），点「让 AI 审查」生成审查草稿。宽屏下，标题栏会显示本页的质量统计。
 - **详情**：显示封面、作者、丛书、出版方、出版日期、评分、语言、页数、格式和大小、标识符链接（ISBN、豆瓣等）、自定义列、标签、简介，以及各维度质量分、命中的规则和建议修正。下方列出同丛书和同作者的其他书。点作者、丛书、出版方、语言或标签，会搜索同类的书。
 - **编辑**：开启“允许写回 Calibre”后，可以在详情页编辑书名、作者、丛书和序号、出版方、出版日期、评分、语言、标签、标识符、简介，以及可编辑的自定义列。只提交改动过的字段。如果书在你编辑期间被别人改过，会提示你选择载入最新内容，或用自己的修改覆盖。简介按纯文本编辑，原简介里的格式会简化成段落和换行。
 - **阅读**：“阅读”会在新标签页打开 Calibre 自带的阅读器，需要浏览器能直接访问 Calibre 服务器，在局域网里可以，通过手机网关不行。“在 Calibre 中打开”同理。
