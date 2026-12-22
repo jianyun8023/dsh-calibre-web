@@ -1,7 +1,6 @@
 {
   "name": "dsh-calibre-web",
   "version": "0.7.1",
-  "private": true,
   "type": "module",
   "engines": {
     "node": ">=22",
@@ -15,6 +14,21 @@
     "@deepseek-ai/schemastery": "3.20.1"
   },
   "description": "Calibre library browser, book and audit cards, configurable CalibreMate quality rules, and confirmed fix write-back for DeepSeek Harness",
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "calibre",
+    "ebook"
+  ],
+  "homepage": "https://github.com/jianyun8023/dsh-calibre-web#readme",
+  "bugs": {
+    "url": "https://github.com/jianyun8023/dsh-calibre-web/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jianyun8023/dsh-calibre-web.git"
+  },
   "main": "./src/dsh-plugin.mjs",
   "exports": {
     ".": "./src/dsh-plugin.mjs",

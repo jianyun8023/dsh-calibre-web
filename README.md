@@ -4,16 +4,18 @@
 
 ## 安装
 
-需要 DSH 0.3.0-rc.4。可以用下面任一方式安装，命令行和 **插件 → 添加插件** 接受同样的地址：
+需要 DSH 0.3.0-rc.4。推荐从 npm 安装，这样以后可以直接在 DSH 的 **插件** 页更新：
 
-- 从 GitHub 安装，建议固定到一个完整的提交 SHA，装的就是确定的版本。升级时先卸载，再装新的提交。
+```sh
+dsh plugin --profile desktop add dsh-calibre-web
+```
 
-  ```sh
-  dsh plugin --profile desktop add github:jianyun8023/dsh-calibre-web#<完整提交 SHA>
-  ```
+或者在 **插件 → 添加插件** 里输入 `dsh-calibre-web`。新版本发布后，插件页会显示「可更新」；pnpm 默认要等新版本发布满一天才安装它（`minimumReleaseAge`）。
 
-- 安装 [Release](https://github.com/jianyun8023/dsh-calibre-web/releases) 里的 tgz，地址形如 `https://github.com/jianyun8023/dsh-calibre-web/releases/download/v0.7.1/dsh-calibre-web-0.7.1.tgz`。
-- 自己打包后安装本地 tgz，见 [docs/desktop-install.md](docs/desktop-install.md)。
+其他安装方式不会出现更新按钮，升级要先卸载再重装：
+
+- 从 GitHub 安装固定的提交：`dsh plugin --profile desktop add github:jianyun8023/dsh-calibre-web#<完整提交 SHA>`。
+- 安装 [Release](https://github.com/jianyun8023/dsh-calibre-web/releases) 里的 tgz，或自己打包的 tgz，见 [docs/desktop-install.md](docs/desktop-install.md)。
 
 换安装方式时先卸载已装的版本，DSH 不会覆盖同名插件。装好后在 **设置 → Calibre 书库** 里配置：
 
@@ -94,7 +96,20 @@ npm test
 CALIBRE_BASE_URL='http://你的-Calibre-地址:端口/' ./scripts/preview-web.sh
 ```
 
-CI 在每次推送时检查 `src/dsh-client.js` 的语法、跑测试，并用 `scripts/check-package.mjs` 确认打包内容包含入口文件、组合包 patch 和所有相对导入。发布新版本：改 `package.json` 的 `version`，提交后推送同名标签（例如 `v0.7.0`）。Release 工作流核对标签与版本一致、重跑检查，然后把 tgz 发到 GitHub Release；带 `-` 的版本（如 `v0.8.0-rc.1`）标为预发布。
+CI 在每次推送时检查 `src/dsh-client.js` 的语法、跑测试，并用 `scripts/check-package.mjs` 确认打包内容包含入口文件、组合包 patch 和所有相对导入。发布新版本：
+
+```sh
+npm version patch        # 或 minor、major、0.8.0-rc.1；会改 package.json 并打 v* 标签
+git push --follow-tags
+```
+
+Release 工作流（`.github/workflows/release.yml`）核对标签与版本一致、重跑检查，用 npm 可信发布（trusted publishing，不需要 token）发布到 npm，再把 tgz 发到 GitHub Release。正式版打 `latest` 标签，DSH 只把它当作更新；带 `-` 的版本（如 `0.8.0-rc.1`）打 `next` 标签，并在 GitHub 上标为预发布。重跑工作流时，npm 上已有的版本会跳过。
+
+第一次发布前要做一次性设置：
+
+1. npm 不允许可信发布创建新包，所以第一个版本要手动发布：`npm login`，然后在这个仓库的干净检出里运行 `npm publish --access public`。
+2. 在 npmjs.com 上打开这个包的 **Settings → Trusted Publisher**，选 GitHub Actions，填 `jianyun8023`、`dsh-calibre-web`、`release.yml`。
+3. 推送同版本的标签，工作流会跳过 npm 发布，只创建 GitHub Release。之后的版本都由工作流发布。
 
 `preview-web.sh` 用临时 DSH 配置启动 Web 版，不改动 `~/.dsh`，退出时删除临时配置。用 `DSH_WEB_HOST=<局域网 IP>` 可以从其他电脑访问（明文 HTTP，只在可信网络里用）。
 

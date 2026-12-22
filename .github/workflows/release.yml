@@ -1,14 +1,20 @@
 name: Release
+# Publishes a v* tag to npm (trusted publishing, no token) and to a GitHub
+# Release. DSH offers in-app updates only for plugins installed from npm.
 on:
   push:
     tags: ['v*']
 permissions:
   contents: read
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   release:
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: write   # create the GitHub Release
+      id-token: write   # npm trusted publishing and provenance
     steps:
       - uses: actions/checkout@v6
         with:
@@ -16,6 +22,15 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - name: Check npm supports trusted publishing
+        run: |
+          npm_version=$(npm --version)
+          if ! node -e "const [a,b,c]=process.argv[1].split('.').map(Number);process.exit(a>11||(a===11&&(b>5||(b===5&&c>=1)))?0:1)" "$npm_version"; then
+            echo "::error::npm $npm_version is older than 11.5.1, which trusted publishing needs"
+            exit 1
+          fi
       - name: Check the tag matches package.json
         run: |
           version=$(node -p "require('./package.json').version")
@@ -29,15 +44,32 @@ jobs:
       - run: npm test
       - name: Check package contents
         run: node scripts/check-package.mjs
+      - name: Publish to npm
+        run: |
+          name=$(node -p "require('./package.json').name")
+          version=$(node -p "require('./package.json').version")
+          # A rerun after a later step failed must not try to publish again.
+          if npm view "$name@$version" version >/dev/null 2>&1; then
+            echo "$name@$version is already on npm; skipping publish"
+            exit 0
+          fi
+          # Prereleases go to "next" so "latest", which DSH offers as an update, stays stable.
+          tag=latest
+          case "$version" in *-*) tag=next ;; esac
+          npm publish --access public --tag "$tag"
       - run: npm pack --ignore-scripts
       - name: Publish the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          archive="dsh-calibre-web-${GITHUB_REF_NAME#v}.tgz"
-          url="https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$archive"
-          notes="安装：\`dsh plugin --profile desktop add $url\`，或在 DSH 的 插件 → 添加插件 里粘贴这个地址。"
+          version=${GITHUB_REF_NAME#v}
+          archive="dsh-calibre-web-$version.tgz"
+          notes="安装：\`dsh plugin --profile desktop add dsh-calibre-web\`（从 npm 安装，以后可在 DSH 的 插件 页更新），或在 插件 → 添加插件 里输入 \`dsh-calibre-web\`。也可以下载下面的 \`$archive\` 离线安装。"
           prerelease=""
-          case "$GITHUB_REF_NAME" in *-*) prerelease="--prerelease" ;; esac
-          gh release create "$GITHUB_REF_NAME" "$archive" --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" \
-            --notes "$notes" --generate-notes --verify-tag $prerelease
+          case "$version" in *-*) prerelease="--prerelease" ;; esac
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "$archive" --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "$archive" --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" \
+              --notes "$notes" --generate-notes --verify-tag $prerelease
+          fi

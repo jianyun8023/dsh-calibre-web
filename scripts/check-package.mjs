@@ -35,6 +35,13 @@ for (const file of packed) {
   }
 }
 
+// DSH updates a plugin from npm only when its manifest is a published,
+// versioned bundle that names its source repository.
+if (pkg.private === true) problems.push('package.json has "private": true, so npm will not publish it');
+if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(pkg.version ?? '')) problems.push(`version ${pkg.version} is not semver`);
+if (typeof pkg.engines?.dsh !== 'string') problems.push('engines.dsh is missing; DSH checks it before installing or updating');
+if (!/^git\+https:\/\/github\.com\/[^/]+\/[^/]+\.git$/.test(pkg.repository?.url ?? '')) problems.push('repository.url must name the GitHub repository (npm provenance checks it)');
+
 // A Git or archive install cannot reach dependencies on local paths.
 for (const [name, spec] of Object.entries(pkg.dependencies ?? {})) {
   if (/^(?:file:|link:|\.|\/)/.test(spec)) problems.push(`dependency ${name} uses a local path (${spec})`);
