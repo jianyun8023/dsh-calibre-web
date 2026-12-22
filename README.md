@@ -4,7 +4,18 @@
 
 ## 安装
 
-需要 DSH 0.3.0-rc.4。打包与 Desktop 安装见 [docs/desktop-install.md](docs/desktop-install.md)。装好后在 **设置 → Calibre 书库** 里配置：
+需要 DSH 0.3.0-rc.4。可以用下面任一方式安装，命令行和 **插件 → 添加插件** 接受同样的地址：
+
+- 从 GitHub 安装，建议固定到一个完整的提交 SHA，装的就是确定的版本。升级时先卸载，再装新的提交。
+
+  ```sh
+  dsh plugin --profile desktop add github:jianyun8023/dsh-calibre-web#<完整提交 SHA>
+  ```
+
+- 安装 [Release](https://github.com/jianyun8023/dsh-calibre-web/releases) 里的 tgz，地址形如 `https://github.com/jianyun8023/dsh-calibre-web/releases/download/v0.7.0/dsh-calibre-web-0.7.0.tgz`。
+- 自己打包后安装本地 tgz，见 [docs/desktop-install.md](docs/desktop-install.md)。
+
+换安装方式时先卸载已装的版本，DSH 不会覆盖同名插件。装好后在 **设置 → Calibre 书库** 里配置：
 
 | 设置 | 说明 |
 |---|---|
@@ -82,6 +93,8 @@ npm ci
 npm test
 CALIBRE_BASE_URL='http://你的-Calibre-地址:端口/' ./scripts/preview-web.sh
 ```
+
+CI 在每次推送时检查 `src/dsh-client.js` 的语法、跑测试，并用 `scripts/check-package.mjs` 确认打包内容包含入口文件、组合包 patch 和所有相对导入。发布新版本：改 `package.json` 的 `version`，提交后推送同名标签（例如 `v0.7.0`）。Release 工作流核对标签与版本一致、重跑检查，然后把 tgz 发到 GitHub Release；带 `-` 的版本（如 `v0.8.0-rc.1`）标为预发布。
 
 `preview-web.sh` 用临时 DSH 配置启动 Web 版，不改动 `~/.dsh`，退出时删除临时配置。用 `DSH_WEB_HOST=<局域网 IP>` 可以从其他电脑访问（明文 HTTP，只在可信网络里用）。
 
