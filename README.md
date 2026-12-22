@@ -12,7 +12,7 @@
   dsh plugin --profile desktop add github:jianyun8023/dsh-calibre-web#<完整提交 SHA>
   ```
 
-- 安装 [Release](https://github.com/jianyun8023/dsh-calibre-web/releases) 里的 tgz，地址形如 `https://github.com/jianyun8023/dsh-calibre-web/releases/download/v0.7.0/dsh-calibre-web-0.7.0.tgz`。
+- 安装 [Release](https://github.com/jianyun8023/dsh-calibre-web/releases) 里的 tgz，地址形如 `https://github.com/jianyun8023/dsh-calibre-web/releases/download/v0.7.1/dsh-calibre-web-0.7.1.tgz`。
 - 自己打包后安装本地 tgz，见 [docs/desktop-install.md](docs/desktop-install.md)。
 
 换安装方式时先卸载已装的版本，DSH 不会覆盖同名插件。装好后在 **设置 → Calibre 书库** 里配置：
