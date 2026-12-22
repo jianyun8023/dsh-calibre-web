@@ -183,3 +183,23 @@ test('title cleanup does not repeat a volume count already in the title', () => 
   assert.equal(cleanTitle('译文纪实大套装·2020版（套装共39册）【囊括普利策奖非虚构图书、NHK采访组一手资料等译文纪实系列作品共计39部】'), '译文纪实大套装·2020版（套装共39册）');
   assert.equal(cleanTitle('某某文集【收录作者全部作品共计12部，精装典藏】'), '某某文集（12部）', 'a count from the blurb is still kept when the title has none');
 });
+
+test('title cleanup keeps the qualifier of an edition note', () => {
+  assert.equal(cleanTitle('深入理解计算机系统（原书第3版）'), '深入理解计算机系统（原书第3版）');
+  assert.equal(cleanTitle('代码大全（第2版）'), '代码大全（第2版）');
+});
+
+test('a digit-only title is not a Japanese title', () => {
+  const r = createRules();
+  assert.equal(r.evaluate(makeBook({ title: '1984', authors: ['乔治·奥威尔'] })).verdict, 'ok');
+  assert.equal(r.evaluate(makeBook({ title: 'ハリー・ポッター', authors: ['x'] })).issues.some(i => i.rule === 'japanese'), true);
+});
+
+test('the library audit lists book ids per rule', async () => {
+  const { auditLibrary } = await import('../src/audit.mjs');
+  const raw = { 1: { title: '《环球科学》2019年03月号', authors: ['环球科学'], tags: [], languages: ['zho'] }, 2: { title: '红楼梦', authors: ['曹雪芹'], tags: ['免费送书'], languages: ['zho'] } };
+  const client = { async search(_l, { offset }) { return { total: 2, ids: offset ? [] : [1, 2] }; }, async books(_l, ids) { return Object.fromEntries(ids.map(i => [String(i), raw[i]])); } };
+  const result = await auditLibrary(client, createRules(), { libraryId: 'lib' });
+  assert.deepEqual(result.idsByRule.periodical, [1]);
+  assert.deepEqual(result.idsByRule.tagSpam, [2]);
+});

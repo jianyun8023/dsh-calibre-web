@@ -255,6 +255,17 @@ span.dcl-chip{cursor:default}
 .dcl-related{display:grid;grid-auto-flow:column;grid-auto-columns:96px;gap:16px;overflow-x:auto;padding:2px 2px 6px}
 .dcl-related-item{display:flex;flex-direction:column;gap:6px;min-width:0;padding:0;border:0;background:transparent;color:inherit;font:inherit;text-align:start;cursor:pointer}
 @media (hover:hover){.dcl-related-item:hover .dcl-cover{box-shadow:0 6px 14px rgba(0,0,0,.16),0 0 0 0.5px rgba(0,0,0,.08)}}
+.dcl-notice[data-tone=info]{color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-module-platform,var(--dsw-alias-bg-layer-2))}
+.dcl-confirm-book{display:flex;gap:12px;align-items:flex-start;margin:4px 0 12px}
+.dcl-confirm-book .dcl-cover{flex:none;width:48px;border-radius:3px}
+.dcl-confirm-book strong{display:block;font-size:14px;font-weight:500;overflow-wrap:anywhere}
+.dcl-confirm-book .dcw-muted{font-size:12px}
+.dcl-confirm-text{margin:0;font-size:13px;line-height:1.6;color:var(--dsw-alias-label-secondary)}
+.dcl-confirm-warn{margin:8px 0 0;font-size:13px;color:var(--dsw-alias-state-error-primary)}
+.dcl-confirm-footer{display:flex;justify-content:flex-end;gap:8px}
+.dcl-overlay{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.32)}
+.dcl-dialog{box-sizing:border-box;width:min(420px,calc(100vw - 48px));padding:20px;border-radius:14px;background:var(--dsw-alias-bg-base);box-shadow:0 18px 48px rgba(0,0,0,.24)}
+.dcl-dialog h2{margin:0 0 12px;font-size:16px;font-weight:600}
 .dcl-banner{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 12px;border-radius:10px;background:color-mix(in srgb,var(--dcl-warn) 10%,transparent)}
 .dcl-edit{gap:20px;padding-bottom:0}
 .dcl-edit-head{display:flex;align-items:baseline;gap:8px}
@@ -297,6 +308,10 @@ span.dcl-chip{cursor:default}
 .dcw-btn[data-primary]:hover:not(:disabled){background:var(--dsw-alias-button-primary-hover,var(--dsw-alias-button-primary-fill,var(--dsw-alias-label-primary)))}
 .dcw-btn[data-ghost]{box-shadow:none;color:var(--dsw-alias-label-secondary)}
 .dcw-btn[data-ghost]:hover:not(:disabled){color:var(--dsw-alias-label-primary)}
+.dcw-btn[data-danger]{color:var(--dsw-alias-state-error-primary)}
+.dcw-btn[data-danger]:hover:not(:disabled){background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 8%,transparent)}
+.dcw-btn[data-danger][data-primary]{background:var(--dsw-alias-state-error-primary);color:#fff;box-shadow:none}
+.dcw-btn[data-danger][data-primary]:hover:not(:disabled){background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 88%,#000)}
 .dcw-btn[data-size=sm]{height:26px;padding:0 10px;gap:4px;border-radius:var(--dsw-radius-sm,6px);font-size:12px}
 .dcw-btn svg{flex:none}
 .dcw-btn:disabled{opacity:.4;cursor:not-allowed}
@@ -343,7 +358,8 @@ span.dcl-chip{cursor:default}
 .dcl-proposal-row input{margin-top:3px}
 .dcl-proposal-main{display:flex;flex-direction:column;gap:2px;min-width:0;overflow-wrap:anywhere}
 .dcl-proposal-head{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
-.dcw-switchrow{display:flex;gap:12px;align-items:flex-start;justify-content:space-between}`;
+.dcw-switchrow{display:flex;gap:12px;align-items:flex-start;justify-content:space-between}
+.dcw-switchrow .dcw-main>span:first-child{font-size:13px;line-height:20px;color:var(--dsw-alias-label-primary)}`;
 
     // MARK: helpers
 
@@ -410,8 +426,8 @@ span.dcl-chip{cursor:default}
 
     const Tag = ({ tone, children }) => P.Tag ? h(P.Tag, { tone }, children) : h('span', { className: 'dcw-muted' }, children);
     const Verdict = ({ verdict }) => VERDICTS[verdict] ? h(Tag, { tone: VERDICTS[verdict].tone }, VERDICTS[verdict].label) : null;
-    const Button = ({ primary, ghost, size, icon, children, ...props }) => h('button', { type: 'button', className: 'dcw-btn',
-      ...(primary ? { 'data-primary': '' } : {}), ...(ghost ? { 'data-ghost': '' } : {}), ...(size ? { 'data-size': size } : {}), ...props }, icon ?? null, children);
+    const Button = ({ primary, ghost, danger, size, icon, children, ...props }) => h('button', { type: 'button', className: 'dcw-btn',
+      ...(primary ? { 'data-primary': '' } : {}), ...(ghost ? { 'data-ghost': '' } : {}), ...(danger ? { 'data-danger': '' } : {}), ...(size ? { 'data-size': size } : {}), ...props }, icon ?? null, children);
     /** A DSH product icon by name, or `fallback` when the primitives are unavailable. */
     const Icon = ({ name, size = 16, fallback = null }) => {
       const C = P[`Icon${name}OutlineRegular`] ?? P[`Icon${name}Regular`];
@@ -797,7 +813,9 @@ span.dcl-chip{cursor:default}
       const current = decision ?? local;
       const data = current?.data ?? {};
       const open = !current || current.phase === 'failed';
-      const count = (d) => details.items.filter(i => choices[i.id] === d).length;
+      // An update with no field ticked keeps the book instead of blocking the whole card.
+      const effectiveOf = (i) => choices[i.id] === 'update' && !(fields[i.id]?.length) ? 'keep' : choices[i.id];
+      const count = (d) => details.items.filter(i => effectiveOf(i) === d).length;
       const deletes = count('delete');
       const boxsetDeletes = details.items.filter(i => choices[i.id] === 'delete' && i.boxset).length;
       const groups = new Map();
@@ -808,7 +826,7 @@ span.dcl-chip{cursor:default}
       async function run(verb) {
         setPending(true); setMessage('');
         try {
-          const payload = verb === 'apply' ? { choices, fields, confirmDelete: confirmed } : undefined;
+          const payload = verb === 'apply' ? { choices: effective, fields, confirmDelete: confirmed } : undefined;
           const result = await act(verb, payload);
           if (!result) setMessage('暂时无法确认结果，请重新连接后查看卡片状态。');
           else if (result.status === 'refused') setMessage(DECISION_REFUSALS[result.reason] || result.reason);
@@ -824,9 +842,10 @@ span.dcl-chip{cursor:default}
         const skip = data.skipped?.find(x => x.id === id);
         return skip ? DECISION_SKIPS[skip.reason] ?? skip.reason : null;
       };
-      const blocked = pending || emptied.length > 0 || (deletes > 0 && !confirmed) ||
-        details.items.some(i => choices[i.id] === 'update' && !(fields[i.id]?.length));
-      const acting = details.items.length - count('keep');
+      const untickedUpdates = details.items.filter(i => choices[i.id] === 'update' && !(fields[i.id]?.length));
+      const effective = Object.fromEntries(details.items.map(i => [i.id, effectiveOf(i)]));
+      const blocked = pending || emptied.length > 0 || (deletes > 0 && !confirmed);
+      const acting = details.items.filter(i => effective[i.id] !== 'keep').length;
       let lastGroup = null;
       return h('div', { className: 'dcw-card', style: { margin: 0 } },
         summary,
@@ -855,6 +874,8 @@ span.dcl-chip{cursor:default}
                 h('button', { key: d, type: 'button', role: 'radio', 'aria-checked': choice === d, 'data-d': d, disabled: !open || pending, onClick: () => setChoice(item.id, d) }, DECISION_LABELS[d])))));
         })),
         emptied.length ? h('div', { className: 'dcw-error' }, `重复组 ${emptied.join('、')} 至少要保留一本。`) : null,
+        open && untickedUpdates.length ? h('div', { className: 'dcw-hint' },
+          `${untickedUpdates.map(i => `《${i.title || '#' + i.id}》`).join('、')}选了“修改”但没有勾选任何字段，执行时按“保留”处理。`) : null,
         open && deletes > 0 ? h('label', { className: 'dcl-confirm' },
           h('input', { type: 'checkbox', checked: confirmed, disabled: pending, onChange: e => setConfirmed(e.target.checked) }),
           h('span', null, `我确认把这 ${deletes} 本书移到 Calibre 回收站`, boxsetDeletes ? `（其中 ${boxsetDeletes} 本是套装书）` : '',
@@ -1030,7 +1051,10 @@ span.dcl-chip{cursor:default}
           return () => { mounted--; if (!mounted) clearTimeout(timer); };
         },
         reload: () => { loadedVersion = -1; return load(); },
-        notice: (text) => s.set({ notice: text }),
+        notice(text, tone = 'error') {
+          s.set({ notice: text, noticeTone: tone });
+          if (text && tone === 'info') setTimeout(() => { if (s.getSnapshot().notice === text) s.set({ notice: "" }); }, 6000);
+        },
         async navigate(action, value, libraryId) {
           const quiet = action === 'select';
           if (!quiet) s.set({ busy: true, notice: '' });
@@ -1388,11 +1412,52 @@ span.dcl-chip{cursor:default}
           book.seriesIndex && title === '同丛书' ? h('span', { className: 'dcl-tile-sub' }, `#${book.seriesIndex}`) : null))));
     }
 
+    const DELETE_ERRORS = {
+      deletes_disabled: '删除未开启。到 设置 → Calibre 书库 打开“允许删除书籍”后再试。', book_not_found: '这本书已经不在书库里了。',
+      forbidden: 'Calibre 拒绝删除：账号没有写权限；匿名访问时需要用 --trusted-ips 放行 DSH 所在机器的 IP。', still_present: 'Calibre 没有删掉这本书，请在 Calibre 里检查。',
+      unauthorized: 'Calibre 账号或密码不正确。',
+    };
+
+    /** Confirms moving one book to Calibre's trash, then deletes it through the Host. */
+    function DeleteBookDialog({ book, libraryId, onClose }) {
+      const [state, setState] = useState({ pending: false, error: '' });
+      const boxset = book.issues?.some(i => i.rule === 'boxsetTitle') || book.tags?.includes('cm_boxset');
+      async function confirm() {
+        setState({ pending: true, error: '' });
+        try {
+          const response = await fetch(apiUrl('delete'), { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ libraryId, bookId: book.id }) });
+          const body = await response.json().catch(() => ({}));
+          if (!response.ok) { setState({ pending: false, error: DELETE_ERRORS[body.error] || statusText(body.error) || '删除失败，请稍后重试。' }); return; }
+          onClose();
+          library.notice(`已把《${body.title || book.title}》移到 Calibre 回收站，可在 Calibre 桌面版的回收站里恢复。`, 'info');
+          await library.reload();
+        } catch { setState({ pending: false, error: '删除失败，请检查连接后重试。' }); }
+      }
+      const close = () => { if (!state.pending) onClose(); };
+      const content = h(Fragment, null,
+        h('div', { className: 'dcl-confirm-book' },
+          h(BookCover, { libraryId, book, display: 48 }),
+          h('div', null, h('strong', null, book.title || `#${book.id}`),
+            h('span', { className: 'dcw-muted' }, [book.authors?.join('、'), book.formats?.length ? book.formats.join(' ') : '没有书籍文件', `#${book.id}`].filter(Boolean).join(' · ')))),
+        h('p', { className: 'dcl-confirm-text' }, '书和它的文件会移到 Calibre 回收站，可以在 Calibre 桌面版的回收站里恢复，Calibre 默认保留 14 天。'),
+        boxset ? h('p', { className: 'dcl-confirm-warn' }, '这像是一套书（套装），删除会移走整套的文件。') : null,
+        state.error ? h('p', { className: 'dcl-confirm-warn', role: 'alert' }, state.error) : null);
+      const footer = h('div', { className: 'dcl-confirm-footer' },
+        h(Button, { disabled: state.pending, onClick: close }, '取消'),
+        h(Button, { primary: true, danger: true, disabled: state.pending, onClick: confirm, autoFocus: !P.Modal }, state.pending ? '正在删除…' : '移到回收站'));
+      if (P.Modal) return h(P.Modal, { open: true, onClose: close, title: '删除这本书？', closeLabel: '关闭', footer }, content);
+      return h('div', { className: 'dcl-overlay', role: 'presentation', onClick: close, onKeyDown: e => { if (e.key === 'Escape') close(); } },
+        h('div', { className: 'dcl-dialog', role: 'dialog', 'aria-modal': true, 'aria-label': '删除这本书？', onClick: e => e.stopPropagation() },
+          h('h2', null, '删除这本书？'), content, footer));
+    }
+
     function LibraryBookDetail({ page, busy, onAsk }) {
       const book = page.detail;
       const libraryId = page.view.libraryId;
       const [editing, setEditing] = useState(false);
-      useEffect(() => setEditing(false), [book.id]);
+      const [deleting, setDeleting] = useState(false);
+      useEffect(() => { setEditing(false); setDeleting(false); }, [book.id]);
       if (book.missing) return h('div', { className: 'dcl-state' }, '书库里没有这本书，可能已被删除。', h(Button, { onClick: () => library.navigate('list') }, '返回列表'));
       if (editing) return h(EditBook, { book, page, onDone: () => setEditing(false) });
       const reader = readerUrl(page.calibreUrl, libraryId, book);
@@ -1418,6 +1483,7 @@ span.dcl-chip{cursor:default}
         ['编号', `#${book.id}`],
       ].filter(Boolean);
       return h('article', { className: 'dcl-detail' },
+        deleting ? h(DeleteBookDialog, { book, libraryId, onClose: () => setDeleting(false) }) : null,
         h('div', { className: 'dcl-detail-nav' }, h(Button, { ghost: true, size: 'sm', disabled: busy, icon: h(Chevron, { dir: 'Left', size: 14 }), onClick: () => library.navigate('list') }, '返回')),
         h('div', { className: 'dcl-detail-head' },
           h('div', { className: 'dcl-detail-cover' }, h(BookCover, { libraryId, book, display: 180 })),
@@ -1431,7 +1497,9 @@ span.dcl-chip{cursor:default}
               h(Button, { icon: h(Icon, { name: 'Edit', size: 14 }), disabled: !page.allowWrites, title: page.allowWrites ? '' : '在 设置 → Calibre 书库 打开“允许写回 Calibre”后可编辑', onClick: () => setEditing(true) }, '编辑'),
               h(Button, { icon: h(SparkleIcon, { size: 14 }), onClick: () => onAsk(`审查书库里《${book.title}》（编号 ${book.id}）这本书，说明它的问题并给出修正建议。`) }, '让 AI 审查'),
               calibreHref ? h('a', { className: 'dcw-btn', 'data-ghost': '', href: calibreHref, target: '_blank', rel: 'noopener noreferrer', title: '在 Calibre 网页版中打开这本书' },
-                h(Icon, { name: 'RightUp', size: 14 }), 'Calibre') : null),
+                h(Icon, { name: 'RightUp', size: 14 }), 'Calibre') : null,
+              h(Button, { ghost: true, danger: true, icon: h(Icon, { name: 'Trash', size: 14 }), disabled: busy || !page.allowDeletes,
+                title: page.allowDeletes ? '把这本书移到 Calibre 回收站' : '在 设置 → Calibre 书库 打开“允许删除书籍”后可删除', onClick: () => setDeleting(true) }, '删除')),
             h('dl', { className: 'dcl-fields' }, ...fields.flatMap(([k, v]) => [h('dt', { key: k + 't' }, k), h('dd', { key: k + 'd' }, v)]),
               ...(book.tags?.length ? [h('dt', { key: 'tags-t' }, '标签'), h('dd', { key: 'tags-d' }, h('span', { className: 'dcw-chips' }, ...book.tags.map(t => h('button', { key: t, type: 'button', className: 'dcl-chip', title: '查看这个标签的书',
                 onClick: () => library.navigate('search', `tags:${quoteSearch(t)}`) }, t))))] : [])))),
@@ -1631,7 +1699,7 @@ span.dcl-chip{cursor:default}
       }
       return h('div', { className: 'dcl-main', ref: root, 'data-loading': (s.loading || busy) && page ? '' : undefined },
         h(Toolbar, { s, libraries: libraries.data?.libraries, overlay, shown: sidebarShown }),
-        s.notice ? h('div', { className: 'dcl-notice', role: 'status' }, s.notice, h('button', { type: 'button', className: 'dcl-clear', 'aria-label': '关闭', onClick: () => library.notice('') }, '×')) : null,
+        s.notice ? h('div', { className: 'dcl-notice', role: 'status', 'data-tone': s.noticeTone === 'info' ? 'info' : undefined }, s.notice, h('button', { type: 'button', className: 'dcl-clear', 'aria-label': '关闭', onClick: () => library.notice('') }, '×')) : null,
         page && !page.detail ? h(FilterBar, { s, onAsk }) : null,
         h('div', { className: 'dcl-body' },
           sidebarShown && page ? h(CategorySidebar, { page, overlay }) : null,
@@ -1789,7 +1857,7 @@ span.dcl-chip{cursor:default}
         h('section', { className: 'dcw-section' }, h('h3', null, '删除'),
           h('div', { className: 'dcw-switchrow' },
             h('div', { className: 'dcw-main' }, h('span', null, '允许删除书籍'),
-              h('span', { className: 'dcw-hint' }, 'AI 只能在处置卡片里建议删除；开启后，你在卡片里勾选确认并点击执行，书才会移到 Calibre 回收站（可在 Calibre 桌面版恢复，默认保留 14 天）。关闭时卡片里的删除无法执行。')),
+              h('span', { className: 'dcw-hint' }, '开启后，你可以在书的详情页点「删除」，或在 AI 给出的处置卡片里勾选确认并执行，书会移到 Calibre 回收站（可在 Calibre 桌面版恢复，默认保留 14 天）。AI 自己不能删书。关闭时这两处的删除都无法执行。')),
             P.Switch ? h(P.Switch, { checked: values.allowDeletes, label: '允许删除书籍', disabled: !writable, onChange: next => stage('allowDeletes', next) })
               : h('input', { type: 'checkbox', checked: values.allowDeletes, onChange: e => stage('allowDeletes', e.target.checked) }))),
         h('section', { className: 'dcw-section' }, h('h3', null, '外部目录'),

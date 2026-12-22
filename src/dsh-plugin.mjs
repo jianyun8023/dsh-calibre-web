@@ -3,7 +3,7 @@ import { CalibreError } from './calibre-client.mjs';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import { applyCard, auditEntries, auditLibrary } from './audit.mjs';
 import { applyFixesKind } from './apply-fixes.mjs';
-import { API_PREFIX, EDIT_PATH, NAVIGATE_PATH, SESSION_PATH, bookCard, createApiResource, createEditHandler, createNavigateHandler, createSessionHandler, relatedBooks } from './http-api.mjs';
+import { API_PREFIX, DELETE_PATH, EDIT_PATH, NAVIGATE_PATH, SESSION_PATH, bookCard, createApiResource, createDeleteHandler, createEditHandler, createNavigateHandler, createSessionHandler, relatedBooks } from './http-api.mjs';
 import { createEvidenceReader } from './book-evidence.mjs';
 import { createCatalog } from './catalog.mjs';
 import { createLibrarySession } from './library-session.mjs';
@@ -45,7 +45,7 @@ export const Config = z.object({
 const CARDS = 'To show books as cards in your answer, write a ```calibre-books fence holding {"ids":[...]}.';
 // Repeated in the tools the agent reaches for first, since an audit that finds nothing invites improvising.
 const NO_LOCAL = 'Work only through calibre_* tools: never read Calibre or CalibreMate files, databases or caches on this computer, never curl the Calibre server, and never download, unzip or convert book files.';
-const NEXT_STEPS = 'To fill or correct metadata: calibre_book_evidence (the book file\'s OPF and copyright page), calibre_catalog_lookup (Douban), then calibre_propose_changes for one book; end your answer with the card it returns. For changes to more than two books, put them all in one calibre_propose_decisions call (decision update with changes) so the user gets one card. ' +
+const NEXT_STEPS = 'Only when the user asks to fill or correct metadata (not to answer a question about the books): calibre_book_evidence (the book file\'s OPF and copyright page), calibre_catalog_lookup (Douban), then calibre_propose_changes for one book; end your answer with the card it returns. For changes to more than two books, put them all in one calibre_propose_decisions call (decision update with changes) so the user gets one card. ' +
   'To recommend deleting, keeping or changing several books (delete-level findings, duplicate groups), use calibre_propose_decisions. When the right action is unclear, ask the user with ask_user_question before proposing.';
 const HINTS = {
   not_configured: 'Calibre is not configured. Ask the user to fill in Settings → Calibre 书库.',
@@ -126,7 +126,10 @@ export function apply(ctx, config = {}) {
       } : {}) } : {}),
       pageNumber: v.pageNumber, pageCount: Math.max(1, Math.ceil(page.total / v.num)), total: page.total, visibleBookIds: page.ids,
       ...(v.selected.length ? { selectedBookIds: v.selected } : {}),
-      ...(v.bookId ? { openBookId: v.bookId, openBook: await openBook(v, signal) } : {}), panelOpen: v.panelOpen,
+      ...(v.bookId ? { openBookId: v.bookId, openBook: await openBook(v, signal) } : {
+        openBookId: null,
+        openBookNote: 'No book is open in the panel; it shows the list. If the user says "this book", tell them none is open and ask which one they mean. Do not look for it anywhere else.',
+      }), panelOpen: v.panelOpen,
       ...(v.panelOpen ? {} : { panelHint: 'The Calibre 书库 panel is not open in any browser; the view still applies when the user opens it.' }),
     };
   }
@@ -218,7 +221,7 @@ export function apply(ctx, config = {}) {
       };
     }, { card: 'audit' });
 
-  add('calibre_audit_library', 'Audit the whole Calibre library, or the books matching a Calibre search expression, with the effective quality rules, including duplicate detection across the books read. Returns totals, counts per verdict and rule, the worst books, duplicate groups, and book ids per verdict. Reads at most limit books (default 2000, at most 20000). ' + CARDS,
+  add('calibre_audit_library', 'Audit the whole Calibre library, or the books matching a Calibre search expression, with the effective quality rules, including duplicate detection across the books read. Returns totals, counts per verdict and rule, the worst books, duplicate groups, and book ids per verdict and per rule (idsByRule, e.g. idsByRule.periodical lists the magazine issues): use these instead of guessing title searches. Reads at most limit books (default 2000, at most 20000). ' + CARDS,
     { query: { type: 'string' }, limit: { type: 'integer' }, top: { type: 'integer' } }, async (a, e) => {
       const limit = Math.min(Math.max(a.limit ?? 2000, 1), 20000);
       const libraryId = view.view().libraryId;
@@ -251,7 +254,7 @@ export function apply(ctx, config = {}) {
     }, { card: 'proposal' });
 
   add('calibre_propose_decisions', 'Recommend what to do with up to 50 books, for the user to decide in a card: decision delete (moves the book to Calibre\'s trash), update (with changes, as in calibre_propose_changes) or keep, each with a short reason and evidence (audit, rules, copyrightPage, catalog:<id>, duplicate). Give books of one duplicate group the same group label, e.g. "dup-1", and keep at least one copy per group. ' +
-    'Recommend delete only for clear cases (spam shells, unusable junk, redundant duplicate copies, books outside the library\'s allowed languages when the user wants them gone); prefer keep when unsure, or ask the user with ask_user_question. A placeholder author or publisher (未知, Unknown, admin, calibre) on a real book is a metadata gap, not a reason to delete: recommend update with evidence, or keep. Nothing is done: end your final answer with the returned block copied exactly; the user changes any choice and confirms deletions in the card.',
+    'Recommend delete only for clear cases (spam shells, unusable junk, redundant duplicate copies, books outside the library\'s allowed languages when the user wants them gone); prefer keep when unsure, or ask the user with ask_user_question. A placeholder author or publisher (未知, Unknown, admin, calibre) on a real book is a metadata gap, not a reason to delete: recommend update with evidence, or keep. Rule-based fixes from the audit can go in as update items (evidence rules), so the user gets one card. Nothing is done: end your final answer with the returned block copied exactly; the chat shows only the first card of an answer. The user changes any choice and confirms deletions in the card.',
     { summary: { type: 'string' },
       items: { type: 'array', required: true, items: { type: 'object', additionalProperties: false, properties: {
         id: { type: 'integer', required: true }, decision: { type: 'string', required: true }, reason: { type: 'string', required: true },
@@ -290,6 +293,7 @@ export function apply(ctx, config = {}) {
     web.effect(() => server.register({ kind: 'prefix', path: API_PREFIX, resource: createApiResource(runtime, view) }), 'calibre: api route');
     web.effect(() => server.register({ kind: 'exact', path: NAVIGATE_PATH, handler: createNavigateHandler(view) }), 'calibre: navigate route');
     web.effect(() => server.register({ kind: 'exact', path: EDIT_PATH, handler: createEditHandler(runtime, view) }), 'calibre: edit route');
+    web.effect(() => server.register({ kind: 'exact', path: DELETE_PATH, handler: createDeleteHandler(runtime, view) }), 'calibre: delete route');
     web.effect(() => server.register({ kind: 'exact', path: SESSION_PATH, handler: createSessionHandler(librarySession) }), 'calibre: session route');
   });
 

@@ -76,6 +76,8 @@ const japaneseKeywords = ['コミック', 'マンガ', 'ライトノベル'];
 const emailRegex = /[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9.-]+/u;
 const chineseRegex = /[\u4e00-\u9fff]/u;
 const kanaRegex = /[\u3040-\u309f\u30a0-\u30ff]/u;
+// A title of kana (and digits); the check also needs a kana, since CalibreMate's
+// pattern alone flags digit-only titles such as 1984. (Plugin fix.)
 const katakanaTitleRegex = /^[\u30a0-\u30ff\u3040-\u309fー・\s\p{Nd}]+$/u;
 const digitsOnlyRegex = /^\p{Nd}+$/u;
 const urlPublisherRegex = /^(https?:\/\/|www\.)/iu;
@@ -107,7 +109,8 @@ const structuralPrefixRegex = new RegExp([
   `[${NUM}]+[-~—～][${NUM}]+[册本卷部辑集]`,
   '[上中下、]+[册本卷部辑集]',
   '\\p{Nd}+[册本卷部辑集]',
-  '第[^，。；;:：]{0,12}?[版卷部辑集]',
+  // Plugin change: keep the qualifier in 原书第3版 (the original's edition, not this one's).
+  '(?:原书|原著|中文|修订|增订)?第[^，。；;:：]{0,12}?[版卷部辑集]',
 ].join('|'), 'u');
 const leadingDigitsRegex = /^\p{Nd}{4,}$/u;
 
@@ -329,7 +332,7 @@ export function createRules(input = {}) {
     const title = book.title;
     const lower = title.toLowerCase();
     if (lightNovelTitles.some(name => lower.includes(name)) || japaneseKeywords.some(keyword => title.includes(keyword)) ||
-        title.includes('巻') || katakanaTitleRegex.test(title)) return ['japanese', title];
+        title.includes('巻') || (katakanaTitleRegex.test(title) && kanaRegex.test(title))) return ['japanese', title];
     return null;
   }
 

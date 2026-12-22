@@ -1,6 +1,21 @@
 # DSH × Calibre 书库
 
-在 DeepSeek Harness（DSH）里打开 Calibre 书库：左侧栏点 **Calibre 书库**，主区域是插件绘制的书库界面，右侧是当前会话的 AI 对话。书库界面的数据全部走 DSH 自己的地址和登录，所以在 Desktop、局域网 IP、手机网关或 HTTPS 反向代理上打开 DSH 都能用。AI 可以读取当前页、审查书籍质量、把书显示成卡片，在你确认后把建议修正写回 Calibre。面向 **Calibre Content Server**（Calibre 自带的服务，8.x 与 9.x），不是 janeczku/Calibre-Web。
+在 DeepSeek Harness（DSH）里打开 Calibre 书库：左侧栏点 **Calibre 书库**，主区域是插件绘制的书库界面，右侧是书库专用的 AI 对话。书库界面的数据全部走 DSH 自己的地址和登录，所以在 Desktop、局域网 IP、手机网关或 HTTPS 反向代理上打开 DSH 都能用。AI 可以读取当前页、审查书籍质量、把书显示成卡片，在你确认后把建议修正写回 Calibre。面向 **Calibre Content Server**（Calibre 自带的服务，8.x 与 9.x），不是 janeczku/Calibre-Web。
+
+![书库网格视图：左侧书库，右侧书库专用对话](https://raw.githubusercontent.com/jianyun8023/dsh-calibre-web/main/docs/images/grid.webp)
+
+| | |
+|---|---|
+| ![列表视图与分类栏](https://raw.githubusercontent.com/jianyun8023/dsh-calibre-web/main/docs/images/list.webp) | ![书籍详情：封面、字段、质量评分和同丛书](https://raw.githubusercontent.com/jianyun8023/dsh-calibre-web/main/docs/images/detail.webp) |
+| 列表视图与分类栏 | 书籍详情 |
+| ![AI 读取版权页后给出的元数据修改卡片](https://raw.githubusercontent.com/jianyun8023/dsh-calibre-web/main/docs/images/ai-review.webp) | ![AI 对整页问题书给出的处置卡片](https://raw.githubusercontent.com/jianyun8023/dsh-calibre-web/main/docs/images/decisions.webp) |
+| AI 读版权页、查豆瓣后给出修改卡片，逐项勾选后写入 | 处置卡片：逐本选删除、修改或保留，确认后执行 |
+| ![编辑元数据](https://raw.githubusercontent.com/jianyun8023/dsh-calibre-web/main/docs/images/edit.webp) | ![详情页删除确认](https://raw.githubusercontent.com/jianyun8023/dsh-calibre-web/main/docs/images/delete.webp) |
+| 编辑元数据，保存栏固定在底部 | 详情页删除，书移到 Calibre 回收站 |
+
+![设置 → Calibre 书库](https://raw.githubusercontent.com/jianyun8023/dsh-calibre-web/main/docs/images/settings.webp)
+
+截图来自本地测试书库，书目和封面是生成的示例数据。
 
 ## 安装
 
@@ -25,7 +40,7 @@ dsh plugin --profile desktop add dsh-calibre-web
 | 允许明文 HTTP 上的 Basic 登录 | 默认关闭。只在远程服务器用 `http://` 且 Calibre 要求 Basic 登录时需要；打开后密码以可还原的形式经过网络 |
 | 书库 | 点“测试已保存的连接”后可以从列表里选 |
 | 允许写回 Calibre | 默认关闭 |
-| 允许删除书籍 | 默认关闭。打开后，你在处置卡片里确认的删除才会执行，书移到 Calibre 回收站 |
+| 允许删除书籍 | 默认关闭。打开后，详情页的「删除」按钮和处置卡片里确认的删除才能执行，书移到 Calibre 回收站 |
 | 检查规则 | 每条规则可改等级或关闭；允许的语言和各类词表可编辑，“恢复默认规则”回到 CalibreMate 默认值 |
 
 所有设置保存后立即生效，不用重启。
@@ -81,7 +96,8 @@ dsh plugin --profile desktop add dsh-calibre-web
 
 ## 安全边界
 
-- 写入有四条路径，都需要操作者是书库所有者，AI 不能直接改书或删书：
+- 写入有五条路径，都需要操作者是书库所有者，AI 不能直接改书或删书：
+  - 详情页的「删除」按钮：弹出确认框，确认后把这本书移到 Calibre 回收站；套装书会额外提醒。需要在设置里打开「允许删除书籍」。
   - 处置卡片：AI 对每本书给出删除、修改或保留的建议和理由，你可以逐本改选。删除要先勾选「我确认把这 N 本书移到 Calibre 回收站」才能执行。同一重复组至少保留一本，卡片和插件都会检查。执行前插件重新读取每本书，卡片生成后被改过的书会跳过。删除走 Calibre 的 `cdb/delete-books`，书进入书库的 `.caltrash`，可在 Calibre 桌面版恢复。删除需要在设置里打开「允许删除书籍」，修改需要打开写回。
   - 批量修正卡片：只改书名、标签、出版社、丛书和序号，需要打开写回，会话不能是只读模式。
   - 元数据修改卡片：逐项勾选，每项只在当前值仍等于卡片显示的值时才写入，写后读回核对。作者、书名、ISBN 原本有值时默认不勾选；原值是「未知」「Unknown」这类占位名时视为空，默认勾选。ISBN 字段里存的不是 ISBN（比如渠道编号）时，卡片可以把它清空，其他标识符保留。

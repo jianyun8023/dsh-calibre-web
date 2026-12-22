@@ -5,7 +5,7 @@ import { Readable } from 'node:stream';
 import { test } from 'node:test';
 import { createRuntime } from '../src/runtime.mjs';
 import { createLibraryView } from '../src/library-view.mjs';
-import { API_PREFIX, createApiResource, createEditHandler, createNavigateHandler, plainText } from '../src/http-api.mjs';
+import { API_PREFIX, createApiResource, createDeleteHandler, createEditHandler, createNavigateHandler, plainText } from '../src/http-api.mjs';
 import { commentsHtml, parseChanges } from '../src/edit-book.mjs';
 import { apply as applyPlugin } from '../src/dsh-plugin.mjs';
 import { FILTER_SCAN_LIMIT } from '../src/library-view.mjs';
@@ -20,6 +20,7 @@ const BOOKS = {
   5: { title: 'V', authors: ['A'], tags: ['小说'], languages: ['zho'], publisher: 'P', comments: 'c' },
 };
 const writes = [];
+const deleted = new Set();
 
 async function calibre(t) {
   const seen = [];
@@ -62,8 +63,12 @@ async function calibre(t) {
       const offset = Number(url.searchParams.get('offset')), num = Number(url.searchParams.get('num'));
       return send({ total_num: all.length, book_ids: all.slice(offset, offset + num) });
     }
+    if (url.pathname.startsWith('/cdb/delete-books/') && req.method === 'POST') {
+      for (const id of url.pathname.split('/')[3].split(',')) deleted.add(id);
+      return send({});
+    }
     if (url.pathname.startsWith('/ajax/books/')) {
-      return send(Object.fromEntries(url.searchParams.get('ids').split(',').map(id => [id, BOOKS[id] ?? null])));
+      return send(Object.fromEntries(url.searchParams.get('ids').split(',').map(id => [id, deleted.has(id) ? null : BOOKS[id] ?? null])));
     }
     if (url.pathname === '/get/thumb/1/library') return res.writeHead(200, { 'Content-Type': 'image/jpeg' }).end(Buffer.from([0xff, 0xd8]));
     if (url.pathname === '/get/thumb/2/library') return res.writeHead(200, { 'Content-Type': 'text/html' }).end('<p>');
@@ -98,7 +103,8 @@ async function setup(t, values = {}) {
   const get = (path, peer = owner) => resource(new Request('http://placeholder' + API_PREFIX + path), peer);
   const navigate = post(createNavigateHandler(view));
   const edit = post(createEditHandler(runtime, view));
-  return { runtime, view, get, navigate, edit, seen, baseUrl, config };
+  const remove = post(createDeleteHandler(runtime, view));
+  return { runtime, view, get, navigate, edit, remove, seen, baseUrl, config };
 }
 
 test('runtime follows configuration changes and reports status', async (t) => {
@@ -304,4 +310,24 @@ test('tools: search leaves the panel alone; the page reports the open book and a
   assert.equal(filtered.filterOf, 99999);
   assert.match(filtered.filterNote, /^Only the first 3 of 99999 books/);
   assert.ok(FILTER_SCAN_LIMIT >= 3);
+});
+
+test('the detail page deletes one book to the trash while deletes are on', async (t) => {
+  t.after(() => deleted.clear());
+  const { view, navigate, remove, config } = await setup(t, { allowDeletes: false });
+  const base = { libraryId: 'library', bookId: 4 };
+  assert.equal((await remove(base)).body.error, 'deletes_disabled');
+  config.allowDeletes = true;
+  assert.equal((await remove(base, { peer: { principal: { kind: 'liveshare' } } })).status, 403, 'owner only');
+  assert.equal((await remove({ libraryId: '../x', bookId: 4 })).status, 400);
+  await navigate({ action: 'detail', value: '4' });
+  await navigate({ action: 'select', value: 'set:4,5' });
+  const done = await remove(base);
+  assert.deepEqual([done.status, done.body], [200, { status: 'deleted', id: 4, title: 'Clean Code' }]);
+  assert.ok(deleted.has('4'));
+  assert.equal(view.view().bookId, null, 'the deleted book is closed');
+  assert.deepEqual(view.view().selected, [5], 'and unselected');
+  await navigate({ action: 'back' });
+  assert.equal(view.view().bookId, null, '"back" does not reopen it');
+  assert.equal((await remove(base)).status, 404, 'already gone');
 });

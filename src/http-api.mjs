@@ -13,6 +13,7 @@ export const API_PREFIX = '/plugins/dsh-calibre-web/api';
 export const NAVIGATE_PATH = API_PREFIX + '/navigate';
 export const EDIT_PATH = API_PREFIX + '/edit';
 export const SESSION_PATH = API_PREFIX + '/session';
+export const DELETE_PATH = API_PREFIX + '/delete';
 const LIBRARY = /^[\w.-]{1,80}$/;
 // Cover widths the client may ask for; heights keep the 2:3 cover shape. A
 // short list bounds how many resized copies Calibre keeps per cover.
@@ -147,7 +148,7 @@ export function createApiResource(runtime, view) {
       status: 'ok', view: current, total, ruleVersion: rules.version, counts, books, detail, filterInfo,
       fixable: books.filter(book => book.proposedFix).length,
       calibreUrl: runtime.client().base.href,
-      allowWrites: runtime.allowWrites(),
+      allowWrites: runtime.allowWrites(), allowDeletes: runtime.allowDeletes(),
       sorts: meta.sorts, virtualLibraries: meta.virtualLibraries, categories: meta.categories,
       customColumns: meta.customColumns, pageSizes: PAGE_SIZES, filters: VERDICT_FILTERS,
     };
@@ -293,6 +294,31 @@ export function createEditHandler(runtime, view) {
       return send(res, code, { error: result.status, ...(result.field ? { field: result.field } : {}) });
     } catch (error) {
       return send(res, STATUS[error?.code] ?? 502, { error: error?.code ?? 'unreachable' });
+    }
+  };
+}
+
+/**
+ * POST delete: `{ libraryId, bookId }` moves one book the owner chose on its
+ * detail page to Calibre's trash, while deletes are on, and closes it in the view.
+ */
+export function createDeleteHandler(runtime, view) {
+  return async function handler(req, res, peer) {
+    const body = await postBody(req, res, peer);
+    if (!body) return;
+    if (!runtime.allowDeletes()) return send(res, 403, { error: 'deletes_disabled' });
+    const { libraryId, bookId } = body;
+    if (!LIBRARY.test(libraryId ?? '') || !Number.isSafeInteger(bookId) || bookId <= 0) return send(res, 400, { error: 'invalid_request' });
+    try {
+      const client = runtime.client();
+      const raw = (await client.books(libraryId, [bookId]))?.[String(bookId)];
+      if (!raw) return send(res, 404, { error: 'book_not_found' });
+      await client.deleteBooks(libraryId, [bookId]);
+      if ((await client.books(libraryId, [bookId]))?.[String(bookId)]) return send(res, 502, { error: 'still_present' });
+      view.removed(libraryId, bookId);
+      return send(res, 200, { status: 'deleted', id: bookId, title: typeof raw.title === 'string' ? raw.title.slice(0, 200) : '' });
+    } catch (error) {
+      return send(res, error?.code === 'forbidden' ? 403 : STATUS[error?.code] ?? 502, { error: error?.code ?? 'unreachable' });
     }
   };
 }

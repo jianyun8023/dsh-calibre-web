@@ -92,7 +92,7 @@ export function applyCard(libraryId, flagged) {
   };
   return {
     books: books.length,
-    note: 'To let the user apply these fixes, end your final answer with this block copied exactly: do not rebuild or edit it, since an edited card can be refused. The chat shows it as a confirmation card and writes nothing until the user clicks. Do not describe the fixes as applied, and do not repeat its rows as a table.',
+    note: 'To let the user apply these fixes, end your final answer with this block copied exactly: do not rebuild or edit it, since an edited card can be refused. The chat shows only the first card of an answer, so one answer carries one card: when you also recommend deletions or other changes, put these fixes into that calibre_propose_decisions call as update items instead (changes with evidence rules) and end with its card only. The card writes nothing until the user clicks. Do not describe the fixes as applied, and do not repeat its rows as a table.',
     block: '```action-card\n' + JSON.stringify(card) + '\n```',
   };
 }
@@ -118,7 +118,14 @@ export async function auditLibrary(client, rules, { libraryId, query = '', limit
   const duplicates = rules.levelOf('duplicate') === 'off' ? null : findDuplicates(readable);
   const result = auditEntries(rules, books, { now, duplicates: duplicates?.evidence });
   const idsByVerdict = { delete: [], fix: [], review: [] };
-  for (const book of result.flagged) if (idsByVerdict[book.verdict].length < 200) idsByVerdict[book.verdict].push(book.id);
+  const idsByRule = {};
+  for (const book of result.flagged) {
+    if (idsByVerdict[book.verdict].length < 200) idsByVerdict[book.verdict].push(book.id);
+    for (const issue of book.issues) {
+      const list = idsByRule[issue.rule] ??= [];
+      if (list.length < 200 && !list.includes(book.id)) list.push(book.id);
+    }
+  }
   return {
     scope: { libraryId, query, total, scanned: books.length, truncated: books.length < total },
     counts: result.counts,
@@ -127,6 +134,7 @@ export async function auditLibrary(client, rules, { libraryId, query = '', limit
     fixable: result.flagged.filter(book => book.proposedFix).length,
     worst: result.flagged.slice(0, Math.max(1, Math.min(top, 100))),
     idsByVerdict,
+    idsByRule,
     duplicates: duplicates ? duplicates.groups.slice(0, 20).map(group => ({ kind: group.kind, ids: group.ids.slice(0, 20) })) : [],
     duplicateGroups: duplicates?.groups.length ?? 0,
     ...(result.unreadableBookIds.length ? { unreadableBookIds: result.unreadableBookIds.slice(0, 50) } : {}),

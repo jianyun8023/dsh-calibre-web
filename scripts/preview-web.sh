@@ -21,6 +21,7 @@ console.log('- insert:\n    - id: calibre-content-server\n      name: ' + JSON.s
   '\n      config:\n        baseUrl: ' + JSON.stringify(baseUrl) + '\n        libraryId: ' + JSON.stringify(process.env.CALIBRE_LIBRARY_ID || 'library') +
   // Optional test account; its password comes from the CALIBRE_PASSWORD environment variable.
   (process.env.CALIBRE_USERNAME ? '\n        username: ' + JSON.stringify(process.env.CALIBRE_USERNAME) : '') +
-  (process.env.CALIBRE_ALLOW_WRITES === 'true' ? '\n        allowWrites: true' : ''));
+  (process.env.CALIBRE_ALLOW_WRITES === 'true' ? '\n        allowWrites: true' : '') +
+  (process.env.CALIBRE_ALLOW_DELETES === 'true' ? '\n        allowDeletes: true' : ''));
 NODE
 "$dsh" web --host "${DSH_WEB_HOST:-127.0.0.1}" --port "$port" --no-open

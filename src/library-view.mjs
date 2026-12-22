@@ -253,5 +253,12 @@ export function createLibraryView(runtime, { now = () => Date.now() } = {}) {
     seen() { seenAt = now(); },
     /** Drop cached books and verdicts and tell open panels to reload, after a write. */
     invalidate() { state = { ...state, version: state.version + 1 }; cache = null; scan = null; },
+    /** A book was deleted: close it, unselect it, keep "back" from reopening it, and reload. */
+    removed(library, id) {
+      const here = library === libraryId();
+      for (const entry of history) if (entry.bookId === id && (entry.libraryId || runtime.libraryId()) === library) entry.bookId = null;
+      state = { ...state, ...(here ? { bookId: state.bookId === id ? null : state.bookId, selected: state.selected.filter(s => s !== id) } : {}), version: state.version + 1 };
+      cache = null; scan = null;
+    },
   };
 }
