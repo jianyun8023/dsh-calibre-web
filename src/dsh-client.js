@@ -1,4 +1,4 @@
-// DSH rc.4 Client factory for the Calibre library plugin:
+// DSH (0.3.0-rc.4 and later) Client factory for the Calibre library plugin:
 // - a global "Calibre 书库" panel: a library browser drawn by the plugin from
 //   its own DSH routes, beside the current Session's conversation. It works
 //   wherever DSH is opened (Desktop, LAN, mobile gateways) and runs no

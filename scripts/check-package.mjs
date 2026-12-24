@@ -40,6 +40,12 @@ for (const file of packed) {
 if (pkg.private === true) problems.push('package.json has "private": true, so npm will not publish it');
 if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(pkg.version ?? '')) problems.push(`version ${pkg.version} is not semver`);
 if (typeof pkg.engines?.dsh !== 'string') problems.push('engines.dsh is missing; DSH checks it before installing or updating');
+else if (/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(pkg.engines.dsh.trim())) problems.push(`engines.dsh ${pkg.engines.dsh} accepts only that DSH release; use a range such as >=${pkg.engines.dsh}`);
+// DSH packages come from the running DSH. A copy in dependencies pins the
+// plugin to one release, so declare them as peers (and devDependencies for tests).
+for (const name of Object.keys(pkg.dependencies ?? {})) {
+  if (name === '@deepseek-ai/dsh' || name.startsWith('@deepseek-ai/dsh-')) problems.push(`${name} must be a peerDependency, not a dependency`);
+}
 if (!/^git\+https:\/\/github\.com\/[^/]+\/[^/]+\.git$/.test(pkg.repository?.url ?? '')) problems.push('repository.url must name the GitHub repository (npm provenance checks it)');
 
 // A Git or archive install cannot reach dependencies on local paths.

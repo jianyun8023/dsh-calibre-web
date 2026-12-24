@@ -19,7 +19,7 @@
 
 ## 安装
 
-需要 DSH 0.3.0-rc.4。推荐从 npm 安装，这样以后可以直接在 DSH 的 **插件** 页更新：
+需要 DSH 0.3.0-rc.4 或更新版本（`engines.dsh` 为 `>=0.3.0-rc.4`，不设上限）。推荐从 npm 安装，这样以后可以直接在 DSH 的 **插件** 页更新：
 
 ```sh
 dsh plugin --profile desktop add dsh-calibre-web

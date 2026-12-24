@@ -1,4 +1,4 @@
-# Desktop package (DeepSeek Harness 0.3.0-rc.4)
+# Desktop package (DeepSeek Harness 0.3.0-rc.4 or later)
 
 `npm ci`, `npm test`, then `mkdir -p dist && npm pack --pack-destination dist`. Install the archive with DSH's Plugins page or `dsh plugin --profile desktop add /absolute/path/dsh-calibre-web-<version>.tgz`. Keep that archive at a stable local path for future reinstalls. pnpm caches a tarball by version, so remove and add again after rebuilding the same version.
 
