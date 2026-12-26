@@ -11,7 +11,7 @@ import {
   hasConflictingStructuredTitles, hasDistinctAmazonProductIdentifiers, isCollectionOrSpecialEdition,
   isExcludedCollectionTitle, isbnKey, needsBoxsetOcr, normalizedTitle, parseNumber, parseSeriesVolume,
   seriesGroupingKey, similarity, strongBoxsetHits, titleAuthorKey, trimBase, volumeMarker,
-} from '../src/title-rules.mjs';
+} from '../src/domain/title-rules.mjs';
 
 const book = (title, patch = {}) => ({ title, authors: ['某作者'], isbn: null, ...patch });
 const kind = (items) => analyzeSeriesVolumes(items).kind;
@@ -531,7 +531,7 @@ test('real library: series volume hints', () => {
 });
 
 test('periodicalMatch finds issues, special issues and periodical tags', async () => {
-  const { periodicalMatch } = await import('../src/title-rules.mjs');
+  const { periodicalMatch } = await import('../src/domain/title-rules.mjs');
   for (const [title, marker] of [
     ['《环球科学》2019年03月号', '2019年03月号'], ['读者 2016年第3期', '2016年第3期'], ['半月谈2016年1月上半月刊', '2016年1月上半月刊'],
     ['时间始于宇宙之前（〈环球科学〉时间专刊）', '〈环球科学〉时间专刊'], ['三联生活周刊：专题', '三联生活周刊'], ['《读者》2019年合订本', '合订本'],

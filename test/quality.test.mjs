@@ -1,7 +1,7 @@
 // Cases mirror calibre-app Tests/CalibreMateDomainTests/BookQualityTests.swift.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bookFromCalibre, cleanTitle, createRules, evaluateBook, findDuplicates, isInvalidISBN, ruleCatalog, suggestedFix } from '../src/quality.mjs';
+import { bookFromCalibre, cleanTitle, createRules, evaluateBook, findDuplicates, isInvalidISBN, ruleCatalog, suggestedFix } from '../src/domain/quality.mjs';
 
 const makeBook = (patch = {}) => ({
   id: 1, title: '正常书名', authors: ['某作者'], publisher: '某出版社', pubdate: null, isbn: null,
@@ -196,7 +196,7 @@ test('a digit-only title is not a Japanese title', () => {
 });
 
 test('the library audit lists book ids per rule', async () => {
-  const { auditLibrary } = await import('../src/audit.mjs');
+  const { auditLibrary } = await import('../src/application/audit.mjs');
   const raw = { 1: { title: '《环球科学》2019年03月号', authors: ['环球科学'], tags: [], languages: ['zho'] }, 2: { title: '红楼梦', authors: ['曹雪芹'], tags: ['免费送书'], languages: ['zho'] } };
   const client = { async search(_l, { offset }) { return { total: 2, ids: offset ? [] : [1, 2] }; }, async books(_l, ids) { return Object.fromEntries(ids.map(i => [String(i), raw[i]])); } };
   const result = await auditLibrary(client, createRules(), { libraryId: 'lib' });

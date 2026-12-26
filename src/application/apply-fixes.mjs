@@ -1,12 +1,9 @@
-// Writes confirmed fix-level changes back to Calibre. The only write path of
-// the plugin: an `action-card` the user clicks. Each book is read again, its
-// fix recomputed with the current rules, and written only when it equals what
-// the card showed; the written values are read back to confirm them.
-import { bookFromCalibre } from './quality.mjs';
-import { APPLY_ACTION, MAX_CARD_BOOKS } from './audit.mjs';
-import { CalibreError } from './calibre-client.mjs';
+// Confirmed rule-based fixes are recomputed before writing and checked afterwards.
+import { LIBRARY } from '../shared/library.mjs';
+import { bookFromCalibre } from '../domain/quality.mjs';
+import { CalibreError } from '../domain/calibre-error.mjs';
 
-const LIBRARY = /^[\w.-]{1,80}$/;
+export const MAX_CARD_BOOKS = 30;
 const canonical = (fix) => JSON.stringify(Object.keys(fix ?? {}).sort().map(key => [key, fix[key]]));
 const isString = (value, max) => typeof value === 'string' && value.length <= max;
 
@@ -41,14 +38,6 @@ export function parseDetails(value) {
   }
   return books.length <= MAX_CARD_BOOKS ? { libraryId: value.libraryId, books } : null;
 }
-
-/** Duck-typed stand-in for the zod schema the action-card service calls `safeParse` on. */
-export const detailsSchema = {
-  safeParse(value) {
-    const data = parseDetails(value);
-    return data ? { success: true, data } : { success: false, error: new Error('Invalid Calibre fix card') };
-  },
-};
 
 const sameSet = (a, b) => a.length === b.length && [...a].sort().join('\u0000') === [...b].sort().join('\u0000');
 
@@ -94,40 +83,4 @@ export async function applyFixes({ client, rules, details, signal }) {
   const done = applied.length + unverified.length;
   const phase = done === 0 ? 'failed' : skipped.length ? 'partial' : 'applied';
   return { phase, applied, unverified, skipped, ...(error ? { error } : {}) };
-}
-
-/**
- * The action-card kind for `calibre.apply-fixes`.
- * @param runtime - supplies the current client, rules and write switch.
- * @param actionCards - the Host action-card service.
- */
-export function applyFixesKind({ runtime, actionCards, onWritten = () => {} }) {
-  return {
-    action: APPLY_ACTION,
-    details: detailsSchema,
-    // Only the owner may write, and never from a read-only Session.
-    verbs: { apply: { global: true, writes: true } },
-    openPhases: ['failed'],
-    statusGuidance: 'Calibre fix cards report the books written after the user confirmed them; audit again to see the library as it is now.',
-    statusFields: ['applied', 'unverified', 'skipped', 'error'],
-    async act(agent, proposal, verb) {
-      if (verb !== 'apply') return { status: 'refused', reason: 'unavailable' };
-      const previous = actionCards.view(agent.session).decisions?.[proposal.cardId];
-      if (previous && previous.phase !== 'failed') return { status: 'settled', decision: previous };
-      if (!runtime.allowWrites()) return { status: 'refused', reason: 'writes_disabled' };
-      let client;
-      try { client = runtime.client(); } catch { return { status: 'refused', reason: 'not_configured' }; }
-      let outcome;
-      try {
-        outcome = await applyFixes({ client, rules: runtime.rules(), details: proposal.details });
-      } catch (failure) {
-        outcome = { phase: 'failed', applied: [], unverified: [], skipped: [], error: failure instanceof CalibreError ? failure.code : 'unreachable' };
-      }
-      if (outcome.applied.length || outcome.unverified.length) onWritten();
-      const { phase, ...data } = outcome;
-      const decision = { cardId: proposal.cardId, action: APPLY_ACTION, phase, data };
-      actionCards.record(agent, decision);
-      return { status: 'settled', decision };
-    },
-  };
 }

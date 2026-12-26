@@ -2,9 +2,11 @@
 // only the fields the user changed and the `last_modified` it loaded; the Host
 // refuses the save when the book changed since, writes through Calibre's
 // set-fields endpoint, and returns the book as Calibre stored it.
-import { CalibreError } from './calibre-client.mjs';
+import { LIBRARY } from '../shared/library.mjs';
+import { CalibreError } from '../domain/calibre-error.mjs';
+import { commentsHtml } from '../domain/comments.mjs';
+import { bookCard } from './book-card.mjs';
 
-const LIBRARY = /^[\w.-]{1,80}$/;
 const LANGUAGE = /^[a-z]{2,3}$/;
 const IDENTIFIER = /^[a-z0-9_.-]{1,40}$/i;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -12,13 +14,6 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const text = (value, max) => typeof value === 'string' && value.length <= max ? value.trim() : null;
 const list = (value, max, itemMax) => Array.isArray(value) && value.length <= max && value.every(v => typeof v === 'string' && v.length <= itemMax)
   ? [...new Set(value.map(v => v.trim()).filter(Boolean))] : null;
-
-const escapeHtml = (s) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-/** Plain-text description to the simple HTML Calibre stores: one paragraph per blank-line block. */
-export function commentsHtml(plain) {
-  const blocks = plain.replace(/\r\n?/g, '\n').split(/\n{2,}/).map(b => b.trim()).filter(Boolean);
-  return blocks.map(b => '<p>' + escapeHtml(b).replace(/\n/g, '<br>') + '</p>').join('\n');
-}
 
 function customValue(column, value) {
   if (value === null || value === '') return { ok: true, value: null };
@@ -91,25 +86,39 @@ export function parseChanges(input, customColumns = []) {
   return { changes: out };
 }
 
-/**
- * Save one book's edited fields.
- * @returns `{ status: 'saved', raw }`, `{ status: 'conflict', raw }` with the
- * book as it is now, or `{ status: <reason>, field? }`.
- */
-export async function saveBook({ client, libraryId, bookId, lastModified, changes, customColumns, signal }) {
+/** Manual edits and deletes are authorized per request, independent of AI cards. */
+export async function editBook(runtime, view, { libraryId, bookId, lastModified, changes }) {
+  if (!runtime.allowWrites()) return { status: 'writes_disabled' };
   if (!LIBRARY.test(libraryId ?? '') || !Number.isSafeInteger(bookId) || bookId <= 0) return { status: 'invalid_request' };
   if (typeof lastModified !== 'string' || !lastModified) return { status: 'invalid_request' };
+  const { customColumns } = await view.meta(libraryId);
   const parsed = parseChanges(changes, customColumns);
   if (parsed.error) return { status: parsed.error, ...(parsed.field ? { field: parsed.field } : {}) };
-  const current = (await client.books(libraryId, [bookId], signal))?.[String(bookId)];
+  const client = runtime.client();
+  const detail = raw => bookCard(bookId, raw, runtime.rules(), { detail: true, customColumns });
+  const current = (await client.books(libraryId, [bookId]))?.[String(bookId)];
   if (!current) return { status: 'book_not_found' };
-  if (current.last_modified !== lastModified) return { status: 'conflict', raw: current };
+  if (current.last_modified !== lastModified) return { status: 'conflict', book: detail(current) };
   try {
-    await client.setFields(libraryId, bookId, parsed.changes, signal);
+    await client.setFields(libraryId, bookId, parsed.changes);
   } catch (error) {
     if (error instanceof CalibreError && ['forbidden', 'unauthorized', 'missing_password', 'insecure_basic'].includes(error.code)) return { status: error.code };
     throw error;
   }
-  const raw = (await client.books(libraryId, [bookId], signal))?.[String(bookId)];
-  return raw ? { status: 'saved', raw, fields: Object.keys(parsed.changes) } : { status: 'book_not_found' };
+  const raw = (await client.books(libraryId, [bookId]))?.[String(bookId)];
+  if (!raw) return { status: 'book_not_found' };
+  view.invalidate();
+  return { status: 'saved', book: detail(raw), fields: Object.keys(parsed.changes) };
+}
+
+export async function deleteBook(runtime, view, { libraryId, bookId }) {
+  if (!runtime.allowDeletes()) return { status: 'deletes_disabled' };
+  if (!LIBRARY.test(libraryId ?? '') || !Number.isSafeInteger(bookId) || bookId <= 0) return { status: 'invalid_request' };
+  const client = runtime.client();
+  const raw = (await client.books(libraryId, [bookId]))?.[String(bookId)];
+  if (!raw) return { status: 'book_not_found' };
+  await client.deleteBooks(libraryId, [bookId]);
+  if ((await client.books(libraryId, [bookId]))?.[String(bookId)]) return { status: 'still_present' };
+  view.removed(libraryId, bookId);
+  return { status: 'deleted', id: bookId, title: typeof raw.title === 'string' ? raw.title.slice(0, 200) : '' };
 }

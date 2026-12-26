@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { deflateRawSync } from 'node:zlib';
-import { htmlToText, readEpubEvidence } from '../src/epub-evidence.mjs';
+import { htmlToText, readEpubEvidence } from '../src/infrastructure/epub-evidence.mjs';
 
 // --- Minimal in-memory ZIP writer for fixtures ------------------------------
 

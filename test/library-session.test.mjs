@@ -3,9 +3,9 @@ import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { AGENTS_MD, WORKSPACE_DIR, createLibrarySession } from '../src/library-session.mjs';
-import { createEvidenceReader } from '../src/book-evidence.mjs';
-import { bareAuthor, createCatalog, matchNote } from '../src/catalog.mjs';
+import { AGENTS_MD, WORKSPACE_DIR, createLibrarySession } from '../src/infrastructure/library-session.mjs';
+import { createEvidenceReader } from '../src/application/book-evidence.mjs';
+import { bareAuthor, createCatalog, matchNote } from '../src/application/catalog.mjs';
 
 test('the library Workspace is created once, keeps user edits, and remembers its Session', async (t) => {
   const home = await mkdtemp(join(tmpdir(), 'dcw-home-'));
@@ -36,8 +36,11 @@ test('book evidence needs an EPUB and reads it in memory once per version', asyn
   const client = {
     base: new URL('http://calibre.test/'),
     async books(_l, ids) { return Object.fromEntries(ids.map(id => [String(id), raw[id] ?? null])); },
-    async request(url) { downloads++; assert.equal(url.pathname, '/get/EPUB/1/library'); return new Response(new Uint8Array([1, 2, 3])); },
-    async readBounded(body) { return Buffer.from(await new Response(body).arrayBuffer()); },
+    async bookFile(libraryId, id, format, limit) {
+      downloads++;
+      assert.deepEqual([libraryId, id, format, limit], ['library', 1, 'EPUB', 150 * 1024 * 1024]);
+      return { status: 'ok', data: Buffer.from([1, 2, 3]) };
+    },
   };
   const reader = createEvidenceReader({ client: () => client }, {
     read: () => ({ publication: { title: 'T', date: '0101-01-01T00:00:00+00:00' }, copyright: { found: true, isbn: '9787536692930', text: 'x'.repeat(5000) } }),

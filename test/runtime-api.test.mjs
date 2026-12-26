@@ -3,12 +3,14 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
-import { createRuntime } from '../src/runtime.mjs';
-import { createLibraryView } from '../src/library-view.mjs';
-import { API_PREFIX, createApiResource, createDeleteHandler, createEditHandler, createNavigateHandler, plainText } from '../src/http-api.mjs';
-import { commentsHtml, parseChanges } from '../src/edit-book.mjs';
+import { createRuntime } from '../src/infrastructure/runtime.mjs';
+import { createLibraryQueries } from '../src/application/library-queries.mjs';
+import { createLibraryView, FILTER_SCAN_LIMIT } from '../src/application/library-view.mjs';
+import { plainText, commentsHtml } from '../src/domain/comments.mjs';
+import { API_PREFIX } from '../src/shared/protocol.mjs';
+import { createApiResource, createDeleteHandler, createEditHandler, createNavigateHandler } from '../src/host/http-api.mjs';
+import { parseChanges } from '../src/application/edit-book.mjs';
 import { apply as applyPlugin } from '../src/dsh-plugin.mjs';
-import { FILTER_SCAN_LIMIT } from '../src/library-view.mjs';
 
 const BOOKS = {
   1: { title: 'T', authors: ['A'], tags: ['免费送书'], languages: ['zho'], cover: '/x', comments: '<p>第一段</p><p>二&amp;三<script>x</script></p>',
@@ -99,7 +101,7 @@ async function setup(t, values = {}) {
   const runtime = createRuntime({}, volatile(config), { env: {}, logger: quiet });
   await runtime.refresh();
   const view = createLibraryView(runtime);
-  const resource = createApiResource(runtime, view);
+  const resource = createApiResource(runtime, view, createLibraryQueries(runtime, view));
   const get = (path, peer = owner) => resource(new Request('http://placeholder' + API_PREFIX + path), peer);
   const navigate = post(createNavigateHandler(view));
   const edit = post(createEditHandler(runtime, view));
@@ -330,4 +332,55 @@ test('the detail page deletes one book to the trash while deletes are on', async
   await navigate({ action: 'back' });
   assert.equal(view.view().bookId, null, '"back" does not reopen it');
   assert.equal((await remove(base)).status, 404, 'already gone');
+});
+
+test('tools and HTTP share one view, and confirming a staged change refreshes both', async t => {
+  const { baseUrl, seen } = await calibre(t);
+  const original = BOOKS[1];
+  const tools = {}, kinds = {}, decisions = {};
+  let resource;
+  const ctx = {
+    on() {},
+    inject: (_, run) => run(ctx),
+    effect(run) { const dispose = run(); if (typeof dispose === 'function') t.after(dispose); },
+    tools: { register(tool) { tools[tool.name] = tool; } },
+    webServer: { register(route) { if (route.resource) resource = route.resource; } },
+    actionCards: {
+      register(kind) { kinds[kind.action] = kind; },
+      view: () => ({ decisions }),
+      record(_, decision) { decisions[decision.cardId] = decision; },
+    },
+  };
+  t.after(() => { BOOKS[1] = original; });
+  const config = { baseUrl, allowWrites: false, catalogLookup: false };
+  applyPlugin(ctx, volatile(config));
+  const run = async (name, args) => JSON.parse(await tools[name].execute(args, {}));
+  const page = async () => (await resource(new Request('http://test' + API_PREFIX + '/page'), owner)).json();
+  assert.equal((await run('calibre_catalog_lookup', { id: 1 })).status, 'catalog_disabled');
+  await run('calibre_navigate', { action: 'detail', value: '1' });
+  const before = await page();
+  const { commentsHtml, related, ...detail } = before.detail;
+  assert.deepEqual((await run('calibre_get_book', { id: 1 })).book, detail);
+  assert.equal(related.series[0].id, 3);
+  const audit = await run('calibre_audit_page', { ids: [1] });
+  assert.equal(audit.status, 'audited');
+  assert.equal(audit.writes, 'disabled');
+  const staged = await run('calibre_propose_changes', { id: 1, changes: [{ field: 'tags', value: ['小说'], evidence: 'rules' }] });
+  assert.equal(staged.status, 'staged');
+  const card = JSON.parse(staged.block.split('\n')[1]);
+  const kind = kinds[card.action];
+  const parsed = kind.details.safeParse(card.details);
+  assert.ok(parsed.success);
+  const confirm = () => kind.act({ session: {} }, { cardId: 'one', details: parsed.data }, 'apply', { fields: ['tags'] });
+  assert.equal((await confirm()).reason, 'writes_disabled');
+  const written = () => seen.filter(path => path.startsWith('/cdb/set-fields/')).length;
+  assert.equal(written(), 0);
+  config.allowWrites = true;
+  assert.equal((await confirm()).decision.phase, 'applied');
+  await confirm();
+  assert.equal(written(), 1);
+  const after = await page();
+  assert.ok(after.view.version > before.view.version);
+  assert.deepEqual(after.books.find(book => book.id === 1).tags, ['小说']);
+  assert.deepEqual((await run('calibre_get_book', { id: 1 })).book.tags, ['小说']);
 });

@@ -1,48 +1,9 @@
 // Audits over Calibre metadata: one page, a search, or the whole library.
 // Every result is bounded so a tool call never hands the model a library dump.
-import { bookFromCalibre, findDuplicates } from './quality.mjs';
+import { bookSummary, missingFields } from './book-card.mjs';
+import { bookFromCalibre, findDuplicates } from '../domain/quality.mjs';
 
-export const APPLY_ACTION = 'calibre.apply-fixes';
-export const MAX_CARD_BOOKS = 30;
 const SEVERITY = { delete: 0, fix: 1, review: 2, ok: 3 };
-const short = (value, n) => typeof value === 'string' ? value.slice(0, n) : value;
-
-function trimFix(fix) {
-  return Object.fromEntries(Object.entries(fix).map(([key, value]) =>
-    [key, Array.isArray(value) ? value.slice(0, 50).map(item => short(item, 120)) : short(value, 300)]));
-}
-
-/** Fields a book lacks, read off its score dimensions. */
-export function missingFields(book, result) {
-  const p = result.points;
-  const out = [];
-  if (!book.isbn) out.push('isbn');
-  if (!book.hasCover) out.push('cover');
-  if (p.description < 15) out.push(p.description === 0 ? 'description' : 'description_short');
-  if (!book.tags.length) out.push('tags');
-  if (!(book.publisher ?? '').trim()) out.push('publisher');
-  if (!book.pubdate) out.push('pubdate');
-  if (!book.languages.length) out.push('languages');
-  if (!book.formats.length) out.push('formats');
-  return out;
-}
-
-/** The bounded per-book record shared by tool output, cards and the HTTP API. */
-export function bookSummary(book, result, fix) {
-  const missing = missingFields(book, result);
-  return {
-    id: book.id,
-    title: short(book.title, 200),
-    authors: book.authors.slice(0, 3).map(author => short(author, 80)),
-    verdict: result.verdict,
-    score: result.score,
-    grade: result.grade,
-    issues: result.issues.map(issue => ({ rule: issue.rule, level: issue.level, detail: short(issue.detail, 120) })),
-    ...(missing.length ? { missingFields: missing } : {}),
-    ...(fix ? { proposedFix: trimFix(fix) } : {}),
-  };
-}
-
 const bySeverity = (a, b) => SEVERITY[a.verdict] - SEVERITY[b.verdict] || a.score - b.score || a.id - b.id;
 
 /**
@@ -65,7 +26,7 @@ export function auditEntries(rules, entries, { now = new Date(), duplicates } = 
     if (result.verdict === 'ok') {
       okBookIds.push(id);
       const missing = missingFields(book, result);
-      if (missing.length) incomplete.push({ id, title: short(book.title, 200), score: result.score, missingFields: missing });
+      if (missing.length) incomplete.push({ id, title: book.title.slice(0, 200), score: result.score, missingFields: missing });
       continue;
     }
     flagged.push(bookSummary(book, result, rules.suggestedFix(book)));
@@ -73,28 +34,6 @@ export function auditEntries(rules, entries, { now = new Date(), duplicates } = 
   flagged.sort(bySeverity);
   incomplete.sort((a, b) => a.score - b.score || a.id - b.id);
   return { counts, byRule, flagged, okBookIds, unreadableBookIds, incomplete, averageScore: scored ? Math.round(scoreSum / scored) : null };
-}
-
-/**
- * The `action-card` block that lets the user confirm the proposed fixes. The
- * card lists exactly what will be written; applying it recomputes each fix and
- * skips any book whose proposal changed since.
- */
-export function applyCard(libraryId, flagged) {
-  const books = flagged.filter(book => book.proposedFix).slice(0, MAX_CARD_BOOKS)
-    .map(book => ({ id: book.id, title: book.title, changes: book.proposedFix }));
-  if (books.length === 0) return null;
-  const card = {
-    action: APPLY_ACTION,
-    title: `应用 ${books.length} 本书的建议修正`,
-    brief: '清理书名、去掉推广或来源站标签、清空网址形式的出版社、按书名补丛书和序号。点击后插件会重新核对每本书，只写入卡片里列出的修改。',
-    details: { libraryId, books },
-  };
-  return {
-    books: books.length,
-    note: 'To let the user apply these fixes, end your final answer with this block copied exactly: do not rebuild or edit it, since an edited card can be refused. The chat shows only the first card of an answer, so one answer carries one card: when you also recommend deletions or other changes, put these fixes into that calibre_propose_decisions call as update items instead (changes with evidence rules) and end with its card only. The card writes nothing until the user clicks. Do not describe the fixes as applied, and do not repeat its rows as a table.',
-    block: '```action-card\n' + JSON.stringify(card) + '\n```',
-  };
 }
 
 /**
@@ -139,5 +78,28 @@ export async function auditLibrary(client, rules, { libraryId, query = '', limit
     duplicateGroups: duplicates?.groups.length ?? 0,
     ...(result.unreadableBookIds.length ? { unreadableBookIds: result.unreadableBookIds.slice(0, 50) } : {}),
     flagged: result.flagged,
+  };
+}
+
+export async function auditPage(runtime, view, options, signal) {
+  if (options.ids !== undefined && (options.ids.length > 200 || !options.ids.every(id => Number.isSafeInteger(id) && id > 0))) return { status: 'invalid_ids' };
+  const page = await view.page(signal);
+  const v = view.view();
+  if (options.selected && v.selected.length === 0) return { status: 'nothing_selected' };
+  const onPage = [...new Set([...page.ids, ...(v.bookId ? [v.bookId] : []), ...v.selected])];
+  const wanted = options.ids?.length ? [...new Set(options.ids)] : options.selected ? v.selected : page.ids;
+  if (wanted.some(id => !onPage.includes(id))) return { status: 'book_not_on_page', visibleBookIds: page.ids, selectedBookIds: v.selected };
+  const missing = wanted.filter(id => !page.raw?.[String(id)]);
+  const extra = missing.length ? await runtime.client().books(v.libraryId, missing, signal) : {};
+  const rules = runtime.rules();
+  const result = auditEntries(rules, wanted.map(id => ({ id, raw: page.raw?.[String(id)] ?? extra?.[String(id)] ?? null })));
+  return {
+    status: 'audited', ruleVersion: rules.version, libraryId: v.libraryId,
+    page: { pageNumber: v.pageNumber, ...(v.query ? { query: v.query } : {}), ...(v.vl ? { virtualLibrary: v.vl } : {}),
+      ...(v.bookId ? { openBookId: v.bookId } : {}), ...(options.selected ? { scope: 'selected' } : {}) },
+    counts: result.counts, books: result.flagged, okBookIds: result.okBookIds,
+    ...(result.incomplete.length ? { incomplete: result.incomplete.slice(0, 50) } : {}),
+    ...(result.unreadableBookIds.length ? { unreadableBookIds: result.unreadableBookIds } : {}),
+    notEvaluated: ['duplicate'],
   };
 }

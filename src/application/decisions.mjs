@@ -3,23 +3,23 @@
 // user changes any choice in the card, confirms deletions explicitly, and
 // only then does the Host act. Every book is re-read first: one that changed
 // since the card was made is skipped, and a duplicate group is never emptied.
-import { CalibreError } from './calibre-client.mjs';
-import { applyChanges, normalizeValue, proposeChanges, FIELDS } from './propose-changes.mjs';
-import { boxsetMatch } from './title-rules.mjs';
-import { BOXSET_TAG } from './quality.mjs';
+import { LIBRARY } from '../shared/library.mjs';
+import { CalibreError } from '../domain/calibre-error.mjs';
+import { FIELDS, MAX_CHANGES, normalizeValue, planChanges } from '../domain/metadata.mjs';
+import { applyChanges } from './propose-changes.mjs';
+import { boxsetMatch } from '../domain/title-rules.mjs';
+import { BOXSET_TAG } from '../shared/rules.mjs';
 
-export const DECISIONS_ACTION = 'calibre.book-decisions';
 export const DECISIONS = ['delete', 'update', 'keep'];
-const LIBRARY = /^[\w.-]{1,80}$/;
 const GROUP = /^[\w.:-]{1,60}$/;
 const MAX_ITEMS = 50;
 const text = (v, n) => typeof v === 'string' ? v.trim().slice(0, n) : '';
 
 /**
  * Validate the model's decisions against the books as they are now.
- * @returns `{ card, items }` or `{ status, ... }`.
+ * @returns `{ details }` or `{ status, ... }`.
  */
-export async function proposeDecisions({ client, libraryId, items, summary, signal }) {
+export async function stageDecisions({ client, libraryId, items, signal }) {
   if (!LIBRARY.test(libraryId ?? '')) return { status: 'invalid_library' };
   if (!Array.isArray(items) || items.length === 0) return { status: 'no_items' };
   if (items.length > MAX_ITEMS) return { status: 'too_many_items', max: MAX_ITEMS };
@@ -41,9 +41,10 @@ export async function proposeDecisions({ client, libraryId, items, summary, sign
       if (!Array.isArray(item.changes) || item.changes.length === 0) {
         if (item.decision === 'update') return { status: 'changes_required', id: item.id };
       } else {
-        const staged = await proposeChanges({ client, libraryId, bookId: item.id, changes: item.changes, signal });
+        if (item.changes.length > MAX_CHANGES) return { status: 'too_many_changes', max: MAX_CHANGES, id: item.id };
+        const staged = planChanges(book, item.changes);
         if (staged.status === 'nothing_to_change' && item.decision !== 'update') changes = [];
-        else if (!staged.card) return { ...staged, id: item.id };
+        else if (staged.status) return { ...staged, id: item.id };
         else changes = staged.changes;
       }
     }
@@ -66,15 +67,7 @@ export async function proposeDecisions({ client, libraryId, items, summary, sign
   for (const [group, members] of groups) {
     if (members.every(m => m.decision === 'delete')) return { status: 'group_without_keeper', group, hint: 'Recommend keeping at least one copy in each group.' };
   }
-  const count = (d) => out.filter(i => i.decision === d).length;
-  const parts = [['delete', '删除'], ['update', '修改'], ['keep', '保留']].filter(([d]) => count(d)).map(([d, label]) => `${label} ${count(d)}`);
-  const card = {
-    action: DECISIONS_ACTION,
-    title: `${out.length} 本书的处置建议（${parts.join('，')}）`,
-    brief: (text(summary, 300) || '按审查结果给出的处置建议。') + ' 每本书可改成删除、修改或保留；确认后才执行，删除的书会移到 Calibre 回收站。',
-    details: { libraryId, items: out },
-  };
-  return { card, items: out };
+  return { details: { libraryId, items: out } };
 }
 
 /** Validate card details; null when anything is out of shape. */
@@ -108,13 +101,6 @@ export function parseDetails(value) {
   }
   return { libraryId: value.libraryId, items };
 }
-
-export const detailsSchema = {
-  safeParse(value) {
-    const data = parseDetails(value);
-    return data ? { success: true, data } : { success: false, error: new Error('Invalid Calibre decision card') };
-  },
-};
 
 /**
  * The user's choices from the card, checked against the card.
@@ -198,40 +184,4 @@ export async function applyDecisions({ client, details, choices, fields, signal 
   const done = deleted.length + updated.length;
   const phase = acting.length === 0 ? 'kept' : done === 0 ? 'failed' : skipped.length ? 'partial' : 'applied';
   return { phase, deleted, updated, kept, skipped, ...(error ? { error } : {}) };
-}
-
-/** The action-card kind for `calibre.book-decisions`. */
-export function decisionsKind({ runtime, actionCards, onWritten = () => {} }) {
-  return {
-    action: DECISIONS_ACTION,
-    details: detailsSchema,
-    verbs: { apply: { global: true, writes: true } },
-    openPhases: ['failed'],
-    statusGuidance: 'Calibre decision cards report what the user chose and what was done: deleted books went to Calibre\'s trash; skipped books changed meanwhile, failed, or were the last copy of a group.',
-    statusFields: ['deleted', 'updated', 'kept', 'skipped', 'error'],
-    async act(agent, proposal, verb, payload) {
-      if (verb !== 'apply') return { status: 'refused', reason: 'unavailable' };
-      const previous = actionCards.view(agent.session).decisions?.[proposal.cardId];
-      if (previous && previous.phase !== 'failed') return { status: 'settled', decision: previous };
-      const parsed = parseChoices(proposal.details, payload);
-      if (parsed.error) return { status: 'refused', reason: parsed.error };
-      const wantsDelete = [...parsed.choices.values()].includes('delete');
-      const wantsUpdate = [...parsed.choices.values()].includes('update');
-      if (wantsDelete && !runtime.allowDeletes()) return { status: 'refused', reason: 'deletes_disabled' };
-      if (wantsUpdate && !runtime.allowWrites()) return { status: 'refused', reason: 'writes_disabled' };
-      let client;
-      try { client = runtime.client(); } catch { return { status: 'refused', reason: 'not_configured' }; }
-      let outcome;
-      try {
-        outcome = await applyDecisions({ client, details: proposal.details, choices: parsed.choices, fields: parsed.fields });
-      } catch (failure) {
-        outcome = { phase: 'failed', deleted: [], updated: [], kept: [], skipped: [], error: failure instanceof CalibreError ? failure.code : 'unreachable' };
-      }
-      if (outcome.deleted.length || outcome.updated.length) onWritten();
-      const { phase, ...data } = outcome;
-      const decision = { cardId: proposal.cardId, action: DECISIONS_ACTION, phase, data };
-      actionCards.record(agent, decision);
-      return { status: 'settled', decision };
-    },
-  };
 }

@@ -80,7 +80,7 @@ dsh plugin --profile desktop add dsh-calibre-web
 
 ## 审查规则
 
-规则移植自 CalibreMate（`calibre-app` 的 `BookQualityEvaluator`，规则版本 2），代码在 `src/quality.mjs`。书名归一化、丛书卷次识别、套装关键词和重复分组移植自 `DuplicateFingerprint`、`SeriesVolumeParser`、`SeriesVolumeDetector`、`BoxsetKeywords`，代码在 `src/title-rules.mjs`。版权页读取移植自 `EPUBMetadataReader`（`src/epub-evidence.mjs`），豆瓣查询移植自 `DoubanScraper`（`src/douban.mjs`）。
+规则移植自 CalibreMate（`calibre-app` 的 `BookQualityEvaluator`，规则版本 2），代码在 `src/domain/quality.mjs`。书名归一化、丛书卷次识别、套装关键词和重复分组移植自 `DuplicateFingerprint`、`SeriesVolumeParser`、`SeriesVolumeDetector`、`BoxsetKeywords`，代码在 `src/domain/title-rules.mjs`。版权页读取移植自 `EPUBMetadataReader`（`src/infrastructure/epub-evidence.mjs`），豆瓣查询移植自 `DoubanScraper`（`src/infrastructure/douban.mjs`）。
 
 插件在 CalibreMate 规则之外加了三条，规则版本因此是 `2.2`：
 - 「书名含卷次但未设丛书」：例如《明朝那些事儿（第三部）》，会建议设丛书「明朝那些事儿」、序号 3。
@@ -108,16 +108,20 @@ dsh plugin --profile desktop add dsh-calibre-web
 - AI 拿不准该怎么处置时（例如留哪一本、某种语言要不要收），会先用 DSH 的提问卡片问你，再给处置卡片。
 - 写入需要 Calibre 允许：有写权限的账号，或者在匿名访问时用 `--trusted-ips` 放行 DSH 所在机器的 IP（例如 `--trusted-ips 192.168.1.20`，可以写网段）。同一台机器也可以用 `--enable-local-write`。
 - 浏览器只和 DSH 通信，不直接连 Calibre，也不在 DSH 页面里运行 Calibre 的脚本。书籍简介转成纯文本后才发给浏览器；封面只转发图片类型的响应。
-- 插件接口 `/plugins/dsh-calibre-web/api/*` 只接受已登录的书库所有者。只有两个 JSON POST 接口会改变状态：`navigate` 切换书库视图，`edit` 保存编辑过的元数据（写回关闭时拒绝）。其余接口只读，返回的字段有上限。`calibre_navigate` 只改变面板显示的内容，不写入 Calibre。
+- 插件接口 `/plugins/dsh-calibre-web/api/*` 只接受已登录的书库所有者。四个 JSON POST 接口分别负责切换视图（`navigate`）、保存编辑（`edit`）、移入回收站（`delete`）和记住书库会话（`session`）。编辑和删除各受对应开关控制。`calibre_navigate` 只改变面板显示的内容，不写入 Calibre。
 - 只适合单个本机用户使用。不要把它放到共享的 DSH 上，也不要开放给公网。
 
 ## 开发
 
 ```sh
 npm ci
+npm run build:client  # 修改 client/ 或 src/shared/ 后重新生成客户端
 npm test
+node scripts/check-package.mjs
 CALIBRE_BASE_URL='http://你的-Calibre-地址:端口/' ./scripts/preview-web.sh
 ```
+
+服务端入口 `src/dsh-plugin.mjs` 负责组装各层。浏览器源码位于 `client/`，Rollup 仅用于开发，生成的 `src/dsh-client.js` 随源码一起提交，支持跳过安装脚本的发行包。详见[架构与依赖边界](docs/architecture.md)。
 
 CI 在每次推送时检查 `src/dsh-client.js` 的语法、跑测试，并用 `scripts/check-package.mjs` 确认打包内容包含入口文件、组合包 patch 和所有相对导入。发布新版本：
 

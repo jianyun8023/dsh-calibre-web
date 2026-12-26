@@ -1,8 +1,7 @@
 // External catalog lookups (Douban) for the agent, with a match note against
 // the Calibre book so the agent does not adopt a different work's metadata.
-import { createDoubanClient } from './douban.mjs';
-import { authorKey, normalizedTitle } from './title-rules.mjs';
-import { bookFromCalibre, cleanTitle, isInvalidISBN } from './quality.mjs';
+import { authorKey, normalizedTitle } from '../domain/title-rules.mjs';
+import { bookFromCalibre, cleanTitle, isInvalidISBN } from '../domain/quality.mjs';
 
 const CACHE_MS = 30 * 60 * 1000;
 const isbnOf = (value) => {
@@ -42,7 +41,7 @@ function candidateView(c, book) {
   };
 }
 
-export function createCatalog(runtime, { enabled = () => true, client = createDoubanClient(), now = () => Date.now() } = {}) {
+export function createCatalog(runtime, { enabled = () => true, client, now = () => Date.now() }) {
   const cache = new Map();
   const remember = (key, value) => { cache.set(key, { at: now(), value }); if (cache.size > 100) cache.delete(cache.keys().next().value); return value; };
   const recall = (key) => { const hit = cache.get(key); return hit && now() - hit.at < CACHE_MS ? hit.value : undefined; };

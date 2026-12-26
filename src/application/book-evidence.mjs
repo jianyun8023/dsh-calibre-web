@@ -1,8 +1,7 @@
 // Evidence from a book's own file: the Host fetches the EPUB from Calibre,
 // reads its OPF and copyright page in memory, and returns bounded fields.
 // Nothing is written to disk, so the agent never needs to download books.
-import { readEpubEvidence } from './epub-evidence.mjs';
-import { bookFromCalibre } from './quality.mjs';
+import { bookFromCalibre } from '../domain/quality.mjs';
 
 const FORMATS = ['EPUB', 'KEPUB'];
 const MAX_BYTES = 150 * 1024 * 1024;
@@ -13,7 +12,7 @@ function bounded(value, max) {
   return short(value, max);
 }
 
-export function createEvidenceReader(runtime, { cacheSize = 20, read = readEpubEvidence } = {}) {
+export function createEvidenceReader(runtime, { cacheSize = 20, read }) {
   const cache = new Map();
 
   return {
@@ -31,15 +30,9 @@ export function createEvidenceReader(runtime, { cacheSize = 20, read = readEpubE
         cache.delete(key); cache.set(key, hit);
         return hit;
       }
-      const url = new URL(`get/${format}/${id}/${encodeURIComponent(libraryId)}`, client.base);
-      const response = await client.request(url, { signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(120000)]) : AbortSignal.timeout(120000) });
-      if (!response.ok) {
-        await response.body?.cancel();
-        return { status: response.status === 401 ? 'unauthorized' : 'file_unavailable', id };
-      }
-      const declared = Number(response.headers.get('content-length'));
-      if (declared > MAX_BYTES) { await response.body?.cancel(); return { status: 'file_too_large', id, bytes: declared }; }
-      const data = await client.readBounded(response.body, MAX_BYTES);
+      const file = await client.bookFile(libraryId, id, format, MAX_BYTES, signal);
+      if (file.status !== 'ok') return { ...file, id };
+      const { data } = file;
       let evidence;
       try {
         evidence = await read(data);

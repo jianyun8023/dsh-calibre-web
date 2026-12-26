@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { createDoubanClient, parseSearchResults, parseSubjectPage } from '../src/douban.mjs';
+import { createDoubanClient, parseSearchResults, parseSubjectPage } from '../src/infrastructure/douban.mjs';
 
 const fixture = (name) => readFileSync(new URL(`./fixtures/douban/${name}`, import.meta.url), 'utf8');
 const SUBJECT = fixture('subject.html');

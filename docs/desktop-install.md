@@ -1,6 +1,6 @@
 # Desktop package (DeepSeek Harness 0.3.0-rc.4 or later)
 
-`npm ci`, `npm test`, then `mkdir -p dist && npm pack --pack-destination dist`. Install the archive with DSH's Plugins page or `dsh plugin --profile desktop add /absolute/path/dsh-calibre-web-<version>.tgz`. Keep that archive at a stable local path for future reinstalls. pnpm caches a tarball by version, so remove and add again after rebuilding the same version.
+Run `npm ci`. If you changed `client/` or `src/shared/`, run `npm run build:client` to regenerate the browser script. Run `npm test`, then `mkdir -p dist && npm pack --pack-destination dist`. Install the archive with DSH's Plugins page or `dsh plugin --profile desktop add /absolute/path/dsh-calibre-web-<version>.tgz`. Keep that archive at a stable local path for future reinstalls. pnpm caches a tarball by version, so remove and add again after rebuilding the same version.
 
 To get in-app updates, install from npm: `dsh plugin --profile desktop add dsh-calibre-web`. DSH offers updates only for plugins installed by their npm name. Without building locally, you can also install from GitHub with `dsh plugin --profile desktop add github:jianyun8023/dsh-calibre-web#<full commit SHA>` (pin a full commit so the install is reproducible; to upgrade, remove it and add the newer commit), or from a release archive such as `https://github.com/jianyun8023/dsh-calibre-web/releases/download/v<version>/dsh-calibre-web-<version>.tgz`. Remove an installed copy from another source first; DSH does not replace a plugin of the same name.
 

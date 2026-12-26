@@ -13,7 +13,6 @@ jobs:
         with:
           node-version: 24
       - run: npm ci
-      # The tests never load the browser module, so check its syntax here.
       - name: Check client syntax
         run: node --check src/dsh-client.js
       - run: npm test

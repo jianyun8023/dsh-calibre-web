@@ -2,7 +2,7 @@
 // rule set. Settings edit volatile fields while the plugin runs, so
 // `refresh()` rebuilds the client when a connection field changes.
 import { createCalibreClient, parseBaseUrl } from './calibre-client.mjs';
-import { createRules } from './quality.mjs';
+import { createRules } from '../domain/quality.mjs';
 
 const CREDENTIAL_REF = /^[A-Za-z_][A-Za-z0-9_]*$/;
 

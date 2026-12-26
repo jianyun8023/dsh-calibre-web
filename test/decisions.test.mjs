@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CalibreError } from '../src/calibre-client.mjs';
-import { applyDecisions, decisionsKind, parseChoices, parseDetails, proposeDecisions } from '../src/decisions.mjs';
+import { CalibreError } from '../src/domain/calibre-error.mjs';
+import { decisionsKind } from '../src/host/action-cards.mjs';
+import { proposeDecisions } from '../src/host/proposals.mjs';
+import { applyDecisions, parseChoices, parseDetails } from '../src/application/decisions.mjs';
 
 const book = (patch) => ({ title: 'T', authors: ['A'], tags: [], formats: ['EPUB'], languages: ['zho'], publisher: 'P', identifiers: {}, last_modified: 'v1', ...patch });
 
@@ -127,4 +129,17 @@ test('the card kind needs the delete switch and records one decision', async () 
   assert.deepEqual(result.decision.data.deleted, [3]);
   assert.equal((await kind.act({ session: {} }, proposal, 'apply', payload)).decision, decisions.c1, 'settled cards do not act again');
   assert.equal(client.deletes.length, 1);
+});
+
+test('batch proposals plan changes from the same snapshot as the decision rows', async () => {
+  const client = fakeClient(library());
+  const reads = [];
+  const result = await proposeDecisions({
+    client: { books: (lib, ids) => { reads.push(ids); return client.books(lib, ids); } },
+    libraryId: 'library',
+    items: [1, 4].map(id => ({ id, decision: 'update', reason: '修正', changes: [{ field: 'tags', value: ['小说'], evidence: 'rules' }] })),
+  });
+  assert.deepEqual(reads, [[1, 4]]);
+  assert.deepEqual(result.items.map(item => item.changes[0].from), [[], ['免费送书']]);
+  assert.equal(client.writes.length, 0);
 });

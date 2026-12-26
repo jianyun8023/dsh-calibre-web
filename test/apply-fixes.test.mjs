@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { applyFixes, applyFixesKind, parseDetails } from '../src/apply-fixes.mjs';
-import { CalibreError } from '../src/calibre-client.mjs';
-import { applyCard, auditEntries, auditLibrary } from '../src/audit.mjs';
-import { createRules } from '../src/quality.mjs';
+import { applyFixesKind } from '../src/host/action-cards.mjs';
+import { applyFixes, parseDetails } from '../src/application/apply-fixes.mjs';
+import { CalibreError } from '../src/domain/calibre-error.mjs';
+import { applyCard } from '../src/host/proposals.mjs';
+import { auditEntries, auditLibrary } from '../src/application/audit.mjs';
+import { createRules } from '../src/domain/quality.mjs';
 
 const raw = (patch = {}) => ({ title: '正常书名', authors: ['某作者'], publisher: '某出版社', tags: ['技术'], languages: ['zho'],
   comments: '简介', formats: ['EPUB'], ...patch });

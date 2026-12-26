@@ -2,8 +2,9 @@
 // filter and page the Calibre panel shows, the open book, and the books the
 // user selected. The Host owns it, so every browser that opens DSH (Desktop,
 // LAN, a mobile gateway) and the model's tools see one view.
-import { CalibreError } from './calibre-client.mjs';
-import { bookFromCalibre } from './quality.mjs';
+import { LIBRARY } from '../shared/library.mjs';
+import { CalibreError } from '../domain/calibre-error.mjs';
+import { bookFromCalibre } from '../domain/quality.mjs';
 
 export const DEFAULT_SORT = 'timestamp.desc';
 export const PAGE_SIZES = [24, 48, 96];
@@ -12,7 +13,6 @@ export const FILTER_SCAN_LIMIT = 5000;
 export const ACTIONS = ['search', 'next', 'previous', 'page', 'sort', 'size', 'detail', 'list', 'back', 'library', 'vl', 'filter', 'select', 'refresh'];
 export const MAX_SELECTED = 200;
 
-const LIBRARY = /^[\w.-]{1,80}$/;
 const FALLBACK_SORTS = [['timestamp', '日期'], ['sort', '书名'], ['author_sort', '作者'], ['pubdate', '出版日期'], ['rating', '评分'], ['last_modified', '修改日期']];
 const EDITABLE = new Set(['text', 'comments', 'int', 'float', 'bool', 'datetime', 'rating', 'enumeration']);
 const OPEN_MS = 6000;

@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CalibreError } from '../src/calibre-client.mjs';
-import { applyChanges, parseDetails, proposeChanges, updateMetadataKind } from '../src/propose-changes.mjs';
+import { CalibreError } from '../src/domain/calibre-error.mjs';
+import { updateMetadataKind } from '../src/host/action-cards.mjs';
+import { proposeChanges } from '../src/host/proposals.mjs';
+import { applyChanges, parseDetails } from '../src/application/propose-changes.mjs';
 
 function fakeClient(library) {
   const writes = [];

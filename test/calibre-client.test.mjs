@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { test } from 'node:test';
-import { createCalibreClient, parseBaseUrl, parseChallenge } from '../src/calibre-client.mjs';
+import { createCalibreClient, parseBaseUrl, parseChallenge } from '../src/infrastructure/calibre-client.mjs';
 
 const md5 = (v) => createHash('md5').update(v).digest('hex');
 
@@ -86,4 +86,20 @@ test('the user can allow Basic auth over plain HTTP', async () => {
     allowed = false;   // the switch is read per request
     await assert.rejects(client.libraryInfo(), { code: 'insecure_basic' });
   } finally { globalThis.fetch = realFetch; }
+});
+
+test('book downloads preserve the base path, enforce size limits and report unavailable files', async t => {
+  const client = createCalibreClient({ base: parseBaseUrl('https://example.test/calibre/') });
+  const fetch = t.mock.method(globalThis, 'fetch', async () => new Response('epub'));
+  const file = () => client.bookFile('library', 7, 'EPUB', 4);
+  assert.deepEqual(await file(), { status: 'ok', data: Buffer.from('epub') });
+  assert.equal(fetch.mock.calls[0].arguments[0].pathname, '/calibre/get/EPUB/7/library');
+  fetch.mock.mockImplementation(async () => new Response(null, { headers: { 'content-length': '100' } }));
+  assert.deepEqual(await file(), { status: 'file_too_large', bytes: 100 });
+  fetch.mock.mockImplementation(async () => new Response('large'));
+  await assert.rejects(file(), { code: 'too_large' });
+  fetch.mock.mockImplementation(async () => new Response(null, { status: 401 }));
+  assert.deepEqual(await file(), { status: 'unauthorized' });
+  fetch.mock.mockImplementation(async () => new Response(null, { status: 404 }));
+  assert.deepEqual(await file(), { status: 'file_unavailable' });
 });

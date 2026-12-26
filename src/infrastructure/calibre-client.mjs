@@ -2,6 +2,7 @@
 // trusted base URL and, when configured, the account. Supports anonymous
 // servers and HTTP Basic or Digest (MD5, qop=auth) accounts.
 import { createHash, randomBytes } from 'node:crypto';
+import { CalibreError } from '../domain/calibre-error.mjs';
 
 const md5 = (value) => createHash('md5').update(value).digest('hex');
 
@@ -42,14 +43,6 @@ export function digestAuthorization({ username, password, method, uri, params, n
   if (params.opaque !== undefined) parts.push(`opaque=${quote(params.opaque)}`);
   if (qop) parts.push(`qop=${qop}`, `nc=${ncText}`, `cnonce=${quote(cnonce)}`);
   return 'Digest ' + parts.join(', ');
-}
-
-export class CalibreError extends Error {
-  constructor(code, message, status) {
-    super(message);
-    this.code = code;
-    this.status = status;
-  }
 }
 
 async function readBounded(body, limit) {
@@ -127,7 +120,30 @@ export function createCalibreClient({ base, username = '', password = async () =
   return {
     base,
     request,
-    readBounded,
+    async thumbnail(library, id, width, signal) {
+      const size = `${width}x${width * 3 / 2}`;
+      const upstream = await request(new URL(`get/thumb/${id}/${encodeURIComponent(library)}?sz=${size}`, base),
+        { signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]) });
+      const type = upstream.headers.get('content-type') ?? '';
+      if (!upstream.ok || !/^image\/(?:jpeg|png|webp|gif)$/.test(type.split(';')[0])) {
+        await upstream.body?.cancel();
+        return null;
+      }
+      const body = await readBounded(upstream.body, 3 * 1024 * 1024);
+      return { type, body };
+    },
+    async bookFile(libraryId, id, format, limit, signal) {
+      const url = new URL(`get/${format}/${id}/${encodeURIComponent(libraryId)}`, base);
+      const response = await request(url, { signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(120000)]) : AbortSignal.timeout(120000) });
+      if (!response.ok) {
+        await response.body?.cancel();
+        return { status: response.status === 401 ? 'unauthorized' : 'file_unavailable' };
+      }
+      const declared = Number(response.headers.get('content-length'));
+      if (declared > limit) { await response.body?.cancel(); return { status: 'file_too_large', bytes: declared }; }
+      const data = await readBounded(response.body, limit);
+      return { status: 'ok', data };
+    },
     get authenticated() { return Boolean(username); },
     get authScheme() { return username ? challenge?.scheme ?? 'pending' : 'none'; },
     /** Library ids, display names and the default library. */
