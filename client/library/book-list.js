@@ -1,5 +1,5 @@
 import { h, Fragment, useEffect, useMemo, useRef, useState } from '../core/react.js';
-import { VERDICTS, FILTER_LABELS } from '../core/labels.js';
+import { FILTER_LABELS } from '../core/labels.js';
 import { api } from '../core/api.js';
 import { useStore } from '../core/hooks.js';
 import { svg, Verdict, Button, Icon, Chevron, SparkleIcon, Dropdown, BookCover } from '../core/components.js';
@@ -55,10 +55,6 @@ function SkeletonGrid() {
     h('div', { key: i, className: 'dcl-tile dcl-skeleton' }, h('span', { className: 'dcl-cover' }), h('span', { className: 'dcl-skel-line' }), h('span', { className: 'dcl-skel-line dcl-skel-short' }))));
 }
 
-function QualityScore({ book }) {
-  return h('span', { className: 'dcl-score', role: 'img', 'aria-label': `${VERDICTS[book.verdict]?.label ?? ''} ${book.score ?? ''}`, title: VERDICTS[book.verdict]?.label ?? '' }, h('span', { className: 'dcl-dot', 'data-v': book.verdict }), book.score ?? '');
-}
-
 const LIST_COLUMNS = [['title', '书名', 'sort'], ['authors', '作者', 'author_sort'], ['series', '丛书', 'series'],
   ['publisher', '出版方', 'publisher'], ['year', '出版年', 'pubdate'], ['rating', '评分', 'rating'], ['quality', '质量', null]];
 
@@ -91,8 +87,9 @@ function BookTable({ page, selection, busy }) {
       cell('series', { className: 'dcw-secondary' }, book.series ? `${book.series}${book.seriesIndex ? ` #${book.seriesIndex}` : ''}` : ''),
       cell('publisher', { className: 'dcw-secondary', title: book.publisher }, book.publisher),
       cell('year', { className: 'dcw-secondary' }, book.year && book.year >= 1000 ? book.year : ''),
-      cell('rating', null, h('span', { className: 'dcl-stars' }, stars(book.rating))),
-      cell('quality', null, h(QualityScore, { book }))))));
+      cell('rating', null, book.rating ? h('span', { className: 'dcl-stars', role: 'img', 'aria-label': `${book.rating} 星` }, stars(book.rating)) : null),
+      cell('quality', null, h('span', { className: 'dcl-score' },
+        h(Verdict, { verdict: book.verdict }), h('strong', null, book.score ?? '–')))))));
 }
 
 function Pager({ view, total, shown, sizes, busy }) {
@@ -103,7 +100,7 @@ function Pager({ view, total, shown, sizes, busy }) {
   const first = total ? view.offset + 1 : 0;
   const last = Math.min(total, view.offset + shown);
   return h('nav', { className: 'dcl-pager', 'aria-label': '翻页' },
-    h('span', { className: 'dcl-pager-info' }, total ? `第 ${first}–${last} 本，共 ${total} 本` : ''),
+    h('span', { className: 'dcl-pager-info' }, total ? `${first}–${last} / ${total} 本` : ''),
     h(Dropdown, { label: '每页数量', value: String(view.num), disabled: busy, align: 'end', format: o => `每页 ${o?.label ?? ''}`,
       options: (sizes ?? [24, 48, 96]).map(n => ({ value: String(n), label: String(n) })), onChange: v => library.navigate('size', v) }),
     pages > 1 ? h(Fragment, null,
@@ -200,8 +197,8 @@ function FilterBar({ s, onAsk, compact }) {
     compact ? h(Dropdown, { label: '按审查结论筛选', value: view.filter, disabled: busy,
       options: page.filters.map(value => ({ value, label: value ? FILTER_LABELS[value] : '全部结论' })),
       onChange: value => library.navigate('filter', value) })
-    : h('span', { className: 'dcl-pills', role: 'group', 'aria-label': '按审查结论筛选' }, ...page.filters.map(f =>
-      h('button', { key: f || 'all', type: 'button', className: 'dcl-pill', 'aria-pressed': view.filter === f, disabled: busy,
+    : h('span', { className: 'dcl-filter-options', role: 'group', 'aria-label': '按审查结论筛选' }, ...page.filters.map(f =>
+      h('button', { key: f || 'all', type: 'button', className: 'dcl-filter', 'aria-pressed': view.filter === f, disabled: busy,
         'data-verdict': f || undefined, onClick: () => library.navigate('filter', f) }, FILTER_LABELS[f] ?? f))),
     view.filter && page.filterInfo?.limited ? h('span', { className: 'dcw-hint' }, `只检查了前 ${page.filterInfo.scanned} 本（共 ${page.filterInfo.total} 本）`) : null,
     h('button', { type: 'button', className: 'dcl-ask', onClick: () => onAsk(view.filter

@@ -8,7 +8,7 @@ import { formatSize } from '../core/format.js';
 
 function BookRow({ book, libraryId, openBook }) {
   const sub = [book.authors?.join('、'), book.issues?.length ? book.issues.map(i => RULE_LABEL[i.rule] || i.rule).join('、') : null].filter(Boolean).join(' · ');
-  return h('button', { type: 'button', className: 'dcw-row', title: '在书库中打开', onClick: () => openBook(libraryId, book.id) },
+  return h('button', { type: 'button', className: 'dcw-row', title: [book.title, sub, '在书库中打开'].filter(Boolean).join(' · '), onClick: () => openBook(libraryId, book.id) },
     h(Cover, { libraryId, id: book.id, hasCover: book.hasCover !== false }),
     h('span', { className: 'dcw-main' },
       h('span', { className: 'dcw-ellipsis' }, book.title || `#${book.id}`),
@@ -25,7 +25,7 @@ function BookList({ books, libraryId, openBook, useDisclosure, initial = 5 }) {
   const shown = open ? books : books.slice(0, initial);
   return h(Fragment, null,
     h('div', { className: 'dcw-list' }, ...shown.map(book => h(BookRow, { key: book.id, book, libraryId, openBook }))),
-    books.length > initial ? h('div', null, h('button', { type: 'button', className: 'dcw-link dcw-muted', onClick: toggle },
+    books.length > initial ? h('div', null, h('button', { type: 'button', className: 'dcw-link dcw-muted', 'aria-expanded': open, onClick: toggle },
       open ? '收起' : `展开全部 ${books.length} 本`)) : null);
 }
 
@@ -52,7 +52,7 @@ function FoldedComments({ text }) {
   const [open, setOpen] = useState(false);
   const long = text.length > 160;
   return h('div', { className: 'dcw-secondary', style: { whiteSpace: 'pre-wrap' } }, open || !long ? text : text.slice(0, 160) + '…',
-    long ? h('button', { type: 'button', className: 'dcw-link dcw-muted', style: { marginInlineStart: '6px' }, onClick: () => setOpen(v => !v) }, open ? '收起' : '展开') : null);
+    long ? h('button', { type: 'button', className: 'dcw-link dcw-muted', 'aria-expanded': open, style: { marginInlineStart: '8px' }, onClick: () => setOpen(v => !v) }, open ? '收起' : '展开') : null);
 }
 
 /** Books by id from the Host, for cards whose data holds only ids. */
@@ -103,7 +103,7 @@ function SearchCard({ data, openBook, useDisclosure }) {
   const where = [data.virtualLibrary ? `虚拟书库“${data.virtualLibrary}”` : null, `共 ${data.total ?? 0} 本`,
     list.length && data.total > list.length ? `第 ${data.offset + 1}–${data.offset + list.length} 本` : null].filter(Boolean).join(' · ');
   return h('div', { className: 'dcw-card' },
-    h('div', { className: 'dcw-head' }, h(LibraryIcon), h('span', { className: 'dcw-title dcw-ellipsis' }, data.query ? `搜索“${data.query}”` : '全部图书'), h('span', { className: 'dcw-muted' }, where)),
+    h('div', { className: 'dcw-head' }, h(LibraryIcon), h('span', { className: 'dcw-title' }, data.query ? `搜索“${data.query}”` : '全部图书'), h('span', { className: 'dcw-muted' }, where)),
     list.length ? h(BookList, { books: list, libraryId: data.libraryId, openBook, useDisclosure }) : h('div', { className: 'dcw-muted' }, '没有找到书'));
 }
 
@@ -132,7 +132,8 @@ function LibraryCard({ data, openBook, useDisclosure }) {
         `规则 v${data.ruleVersion}`].filter(Boolean).join(' · '))),
     scope.truncated ? h('div', { className: 'dcw-hint' }, '只读取了一部分书；需要时让 AI 调大 limit 再审查。') : null,
     h(CountBar, { counts: data.counts }), h(CountChips, { counts: data.counts }),
-    rules.length ? h('div', { className: 'dcw-chips' }, ...rules.map(([rule, n]) => h(Tag, { key: rule, tone: 'neutral' }, `${RULE_LABEL[rule] || rule} ${n}`))) : null,
+    rules.length ? h('dl', { className: 'dcw-rule-counts' }, ...rules.map(([rule, n]) => h('div', { key: rule },
+      h('dt', null, RULE_LABEL[rule] || rule), h('dd', null, n)))) : null,
     data.duplicateGroups ? h('div', { className: 'dcw-secondary' }, `疑似重复 ${data.duplicateGroups} 组`) : null,
     data.worst?.length ? h(Fragment, null, h('div', { className: 'dcw-secondary' }, '问题最多的书'),
       h(BookList, { books: data.worst, libraryId: scope.libraryId, openBook, useDisclosure })) : null,

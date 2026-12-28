@@ -71,8 +71,8 @@ function DeleteBookDialog({ book, libraryId, onClose }) {
     boxset ? h('p', { className: 'dcl-confirm-warn' }, '这像是一套书（套装），删除会移走整套的文件。') : null,
     state.error ? h('p', { className: 'dcl-confirm-warn', role: 'alert' }, state.error) : null);
   const footer = h('div', { className: 'dcl-confirm-footer' },
-    h(Button, { disabled: state.pending, onClick: close }, '取消'),
-    h(Button, { primary: true, danger: true, disabled: state.pending, onClick: confirm, autoFocus: !P.Modal }, state.pending ? '正在删除…' : '移到回收站'));
+    h(Button, { disabled: state.pending, onClick: close, autoFocus: !P.Modal }, '取消'),
+    h(Button, { primary: true, danger: true, disabled: state.pending, onClick: confirm }, state.pending ? '正在删除…' : '移到回收站'));
   if (P.Modal) return h(P.Modal, { open: true, onClose: close, title: '删除这本书？', closeLabel: '关闭', footer }, content);
   return h('div', { className: 'dcl-overlay', role: 'presentation', onClick: close, onKeyDown: e => { if (e.key === 'Escape') close(); } },
     h('div', { className: 'dcl-dialog', role: 'dialog', 'aria-modal': true, 'aria-label': '删除这本书？', onClick: e => e.stopPropagation() },
@@ -93,7 +93,7 @@ function LibraryBookDetail({ page, busy, onAsk }) {
   const fields = [
     book.publisher ? ['出版方', h(FieldLink, { field: 'publisher', value: book.publisher })] : null,
     realDate(book.pubdate) ? ['出版日期', formatMonth(book.pubdate)] : null,
-    book.rating ? ['评分', h('span', { className: 'dcl-stars' }, stars(book.rating))] : null,
+    book.rating ? ['评分', h('span', { className: 'dcl-stars', role: 'img', 'aria-label': `${book.rating} 星` }, stars(book.rating))] : null,
     book.languages?.length ? ['语言', h('span', { className: 'dcw-chips' }, ...book.languages.map(code => h(FieldLink, { key: code, field: 'languages', value: code }, languageName(code))))] : null,
     book.pages ? ['页数', String(book.pages)] : null,
     book.formats?.length ? ['格式', book.formats.map(f => [f, formatSize(book.formatSizes?.[f])].filter(Boolean).join(' ')).join('、')] : null,
@@ -135,8 +135,9 @@ function LibraryBookDetail({ page, busy, onAsk }) {
             onClick: () => library.navigate('search', `tags:${quoteSearch(t)}`) }, t))))) : null),
     book.comments ? h('section', { className: 'dcl-section' }, h('h3', null, '简介'), h('div', { className: 'dcl-comments' }, ...paragraphs(book.comments).map((t, i) => h('p', { key: i }, t)))) : null,
     h('section', { className: 'dcl-section dcl-quality' },
-      h('div', { className: 'dcl-quality-head' }, h('h3', null, '质量'), h(Verdict, { verdict: book.verdict }),
-        h('span', { className: 'dcl-quality-score' }, book.score ?? '–', h('small', null, ' / 100'))),
+      h('div', { className: 'dcl-quality-head' }, h('h3', null, '书籍质量'),
+        h('span', { className: 'dcl-quality-score' }, book.score ?? '–', h('small', null, ' / 100')),
+        h(Verdict, { verdict: book.verdict })),
       book.points ? h('div', { className: 'dcl-points' }, ...DIMENSIONS.map(({ id, label, maximum: max }) => h('div', { key: id, className: 'dcl-point' },
         h('span', { className: 'dcw-muted' }, label),
         h('span', { className: 'dcl-meter', 'data-full': (book.points[id] ?? 0) >= max || undefined },

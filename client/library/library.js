@@ -1,8 +1,8 @@
 import { h, Fragment, useEffect, useRef } from '../core/react.js';
-import { VERDICTS, FILTER_LABELS } from '../core/labels.js';
+import { FILTER_LABELS } from '../core/labels.js';
 import { statusText } from '../core/api.js';
 import { useStore, useApi, useWidth } from '../core/hooks.js';
-import { LibraryIcon, Button } from '../core/components.js';
+import { LibraryIcon, Button, Verdict } from '../core/components.js';
 import { library, ui } from '../core/library-state.js';
 import { useSelection, BookTile, SkeletonGrid, BookTable, Pager, Toolbar, FilterBar, SelectionBar } from './book-list.js';
 import { CategorySidebar } from './categories.js';
@@ -47,7 +47,7 @@ function LibraryMain({ hidden, onAsk }) {
   return h('div', { className: 'dcl-main', ref: root, hidden, 'data-loading': (s.loading || busy) && page ? '' : undefined },
     h(Toolbar, { s, libraries: libraries.data?.libraries, overlay, shown: sidebarShown }),
     s.notice ? h('div', { className: 'dcl-notice', role: 'status', 'data-tone': s.noticeTone === 'info' ? 'info' : undefined }, s.notice, h('button', { type: 'button', className: 'dcl-clear', 'aria-label': '关闭', onClick: () => library.notice('') }, '×')) : null,
-    page && !page.detail ? h(FilterBar, { s, onAsk, compact: width < 520 }) : null,
+    page && !page.detail ? h(FilterBar, { s, onAsk, compact: width < 560 }) : null,
     h('div', { className: 'dcl-body' },
       sidebarShown && page ? h(CategorySidebar, { page, overlay }) : null,
       h('div', { className: 'dcl-content' },
@@ -62,9 +62,11 @@ function QualitySummary() {
   const scope = [page.view.vl, page.view.query ? '搜索结果' : '', page.view.filter ? FILTER_LABELS[page.view.filter] : ''].filter(Boolean).join(' · ');
   const counts = ['delete', 'fix', 'review'].filter(v => page.counts?.[v]);
   return h(Fragment, null,
-    h('span', { className: 'dsh-calibre-quality' }, [scope, `${page.total} 本`].filter(Boolean).join(' · ')),
+    h('span', { className: 'dsh-calibre-quality' },
+      scope ? h('span', { className: 'dcw-ellipsis', title: scope }, scope) : null,
+      h('strong', null, page.total), '本'),
     counts.length ? h('span', { className: 'dcl-pagecounts', title: `规则 v${page.ruleVersion}，只统计本页` }, '本页',
-      ...counts.map(v => h('span', { key: v }, h('span', { className: 'dcl-dot', 'data-v': v }), `${VERDICTS[v].label} ${page.counts[v]}`))) : null);
+      ...counts.map(v => h(Verdict, { key: v, verdict: v, count: page.counts[v] }))) : null);
 }
 
 export { LibraryMain, QualitySummary };

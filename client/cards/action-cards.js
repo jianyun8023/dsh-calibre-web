@@ -18,13 +18,33 @@ const REFUSALS = {
 
 const EVIDENCE_LABELS = { copyrightPage: '版权页', opf: 'EPUB 元数据', rules: '审查规则', current: '规范现有值' };
 const evidenceLabel = (e) => EVIDENCE_LABELS[e] ?? (String(e).startsWith('catalog:') ? '豆瓣' : e);
-const showValue = (field, v) => {
+const showValue = (v) => {
   if (v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length)) return '（空）';
   if (Array.isArray(v)) return v.join('、');
-  if (field === 'comments') return String(v).length > 120 ? String(v).slice(0, 120) + '…' : String(v);
   return String(v);
 };
 const FIELD_SKIPS = { changed: '确认前已被修改，未写入', missing: '书已不存在', forbidden: 'Calibre 拒绝写入', unauthorized: 'Calibre 账号或密码不正确', failed: '写入失败' };
+
+function ProposalRow({ change, checked, disabled, onChange, status }) {
+  const { field, evidence, reason } = change;
+  const from = showValue(change.from);
+  const to = showValue(change.to);
+  const long = Math.max(from.length, to.length) > 80;
+  const [expanded, setExpanded] = useState(false);
+  const label = FIELD_LABELS[field] ?? field;
+  const preview = value => !expanded && value.length > 80 ? value.slice(0, 80) + '…' : value;
+  return h('div', { className: 'dcl-proposal-row', 'data-off': !checked || undefined },
+    h('label', null,
+      h('input', { type: 'checkbox', checked, disabled, onChange }),
+      h('span', { className: 'dcl-proposal-main' },
+        h('span', { className: 'dcl-proposal-head' }, h('strong', null, label),
+          h(Tag, { tone: 'neutral' }, evidenceLabel(evidence)), status ? h('span', { className: 'dcw-muted' }, status) : null),
+        h('span', { className: 'dcl-change' },
+          h('span', { className: 'dcw-old' }, preview(from)), ' → ', preview(to)),
+        reason ? h('span', { className: 'dcw-hint' }, reason) : null)),
+    long ? h('button', { type: 'button', className: 'dcw-link', 'aria-expanded': expanded,
+      onClick: () => setExpanded(v => !v) }, expanded ? '收起' : '展开完整修改') : null);
+}
 
 function UpdateMetadataBody({ proposal, decision, summary, fallback, act }) {
   const raw = proposal.details;
@@ -56,14 +76,11 @@ function UpdateMetadataBody({ proposal, decision, summary, fallback, act }) {
   return h('div', { className: 'dcw-card', style: { margin: 0 } },
     summary,
     h('div', { className: 'dcw-secondary' }, `《${details.bookTitle || details.bookId}》 · #${details.bookId}`),
-    h('div', { className: 'dcl-proposal' }, ...details.changes.map(c => h('label', { key: c.field, className: 'dcl-proposal-row', 'data-off': !picked.has(c.field) || undefined },
-      h('input', { type: 'checkbox', checked: picked.has(c.field), disabled: !open || pending,
-        onChange: () => setPicked(prev => { const next = new Set(prev); next.has(c.field) ? next.delete(c.field) : next.add(c.field); return next; }) }),
-      h('span', { className: 'dcl-proposal-main' },
-        h('span', { className: 'dcl-proposal-head' }, h('strong', null, FIELD_LABELS[c.field] ?? c.field),
-          h(Tag, { tone: 'neutral' }, evidenceLabel(c.evidence)), current && current.phase !== 'dismissed' && fieldState(c.field) ? h('span', { className: 'dcw-muted' }, fieldState(c.field)) : null),
-        h('span', null, h('span', { className: 'dcw-old' }, showValue(c.field, c.from)), ' → ', showValue(c.field, c.to)),
-        c.reason ? h('span', { className: 'dcw-muted' }, c.reason) : null)))),
+    h('div', { className: 'dcl-proposal' }, ...details.changes.map(c => h(ProposalRow, {
+      key: c.field, change: c, checked: picked.has(c.field), disabled: !open || pending,
+      status: current && current.phase !== 'dismissed' ? fieldState(c.field) : null,
+      onChange: () => setPicked(prev => { const next = new Set(prev); next.has(c.field) ? next.delete(c.field) : next.add(c.field); return next; }),
+    }))),
     current?.phase === 'dismissed' ? h('div', { className: 'dcw-muted', role: 'status' }, '已忽略') : null,
     current && current.phase !== 'dismissed' ? h('div', { role: 'status', className: current.phase === 'failed' ? 'dcw-error' : 'dcw-secondary' },
       current.phase === 'applied' ? `已写入 ${(data.applied?.length ?? 0) + (data.unverified?.length ?? 0)} 项` :
@@ -141,7 +158,7 @@ function DecisionsBody({ proposal, decision, summary, fallback, act }) {
       const choice = choices[item.id];
       const outcome = outcomeOf(item.id);
       return h(Fragment, { key: item.id }, groupHead,
-        h('div', { className: 'dcl-decision', 'data-choice': choice },
+        h('div', { className: 'dcl-decision' },
           h(BookCover, { libraryId: details.libraryId, book: { id: item.id, title: item.title }, display: 44 }),
           h('div', { className: 'dcl-decision-main' },
             h('div', { className: 'dcl-decision-book' },
@@ -151,11 +168,10 @@ function DecisionsBody({ proposal, decision, summary, fallback, act }) {
                 item.boxset ? h(Tag, { tone: 'warning' }, '套装') : null),
               item.authors?.length ? h('span', { className: 'dcw-muted' }, item.authors.join('、')) : null),
             h('span', null, h(Tag, { tone: item.decision === 'delete' ? 'danger' : item.decision === 'update' ? 'warning' : 'success' }, `AI 建议：${DECISION_LABELS[item.decision]}`), ' ', item.reason),
-            choice === 'update' && item.changes ? h('div', { className: 'dcl-proposal' }, ...item.changes.map(c => h('label', { key: c.field, className: 'dcl-proposal-row', 'data-off': !(fields[item.id] ?? []).includes(c.field) || undefined },
-              h('input', { type: 'checkbox', checked: (fields[item.id] ?? []).includes(c.field), disabled: !open || pending, onChange: () => toggleField(item.id, c.field) }),
-              h('span', { className: 'dcl-proposal-main' },
-                h('span', { className: 'dcl-proposal-head' }, h('strong', null, FIELD_LABELS[c.field] ?? c.field), h(Tag, { tone: 'neutral' }, evidenceLabel(c.evidence))),
-                h('span', null, h('span', { className: 'dcw-old' }, showValue(c.field, c.from)), ' → ', showValue(c.field, c.to)))))) : null,
+            choice === 'update' && item.changes ? h('div', { className: 'dcl-proposal' }, ...item.changes.map(c => h(ProposalRow, {
+              key: c.field, change: c, checked: (fields[item.id] ?? []).includes(c.field), disabled: !open || pending,
+              onChange: () => toggleField(item.id, c.field),
+            }))) : null,
             outcome ? h('span', { className: 'dcw-secondary', role: 'status' }, outcome) : null),
           h('div', { className: 'dcl-choice', role: 'radiogroup', 'aria-label': `《${item.title}》的处置` }, ...DECISIONS_ORDER.filter(d => d !== 'update' || item.changes?.length).map(d =>
             h('button', { key: d, type: 'button', role: 'radio', 'aria-checked': choice === d, 'data-d': d, disabled: !open || pending, onClick: () => setChoice(item.id, d) }, DECISION_LABELS[d])))));
@@ -236,7 +252,7 @@ function ApplyFixesBody({ proposal, decision, summary, fallback, act }) {
   return h('div', { className: 'dcw-card', style: { margin: 0 } },
     summary,
     h('div', { className: 'dcw-list', style: { margin: 0 } }, ...details.books.map(book => h('div', { key: book.id, className: 'dcw-main', style: { padding: '4px 0' } },
-      h('span', { className: 'dcw-ellipsis' }, `#${book.id} ${book.title || ''}`), h(FixDiff, { book: { title: book.title }, changes: book.changes })))),
+      h('strong', null, `#${book.id} ${book.title || ''}`), h(FixDiff, { book: { title: book.title }, changes: book.changes })))),
     current?.phase === 'dismissed' ? h('div', { className: 'dcw-muted', role: 'status' }, '已忽略') : null,
     done ? h('div', { role: 'status', className: current.phase === 'failed' ? 'dcw-error' : 'dcw-secondary' },
       current.phase === 'applied' ? `已写入 ${(data.applied?.length ?? 0) + (data.unverified?.length ?? 0)} 本书` :

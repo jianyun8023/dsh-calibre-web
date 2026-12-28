@@ -55,7 +55,11 @@ function CategorySection({ category, query, open, onToggle, onPick }) {
 
 function CategorySidebar({ page, overlay }) {
   const [open, setOpen] = useState(() => stored('categories', ['tags']));
-  const toggle = (key) => setOpen(list => { const next = list.includes(key) ? list.filter(k => k !== key) : [...list, key]; store('categories', next); return next; });
+  const toggle = ({ key, field }) => setOpen(list => {
+    const next = list.includes(key) || list.includes(field) ? list.filter(k => k !== key && k !== field) : [...list, key];
+    store('categories', next);
+    return next;
+  });
   const query = page.view.query;
   // As an overlay over the books, picking a category closes it.
   const onPick = overlay ? () => ui.set({ drawer: false }) : undefined;
@@ -68,7 +72,7 @@ function CategorySidebar({ page, overlay }) {
       h('button', { type: 'button', className: 'dcl-cat-item dcl-cat-all', onClick: async () => { onPick?.(); await library.navigate('search', ''); await library.navigate('sort', 'timestamp.desc'); } },
         svg(16, h('circle', { cx: 12, cy: 12, r: 9 }), h('path', { d: 'M12 7v5l3 2' })), h('span', null, '最近添加')),
       ...page.categories.filter(c => !CATEGORY_HIDDEN.has(c.field)).map(c => h(CategorySection, {
-        key: c.key, category: c, query, open: open.includes(c.key) || open.includes(c.field), onToggle: () => toggle(c.key), onPick,
+        key: c.key, category: c, query, open: open.includes(c.key) || open.includes(c.field), onToggle: () => toggle(c), onPick,
       }))));
 }
 

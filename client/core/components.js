@@ -7,11 +7,14 @@ const svg = (size, ...children) => h('svg', {
   width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
   strokeWidth: 1.7, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true,
 }, ...children);
-const LibraryIcon = ({ size = 16 }) => svg(size, h('path', { d: 'M12 6a7 7 0 0 0-9-2v14a7 7 0 0 1 9 2 7 7 0 0 1 9-2V4a7 7 0 0 0-9 2v14' }));
+const LibraryIcon = ({ size = 16 }) => svg(size,
+  h('path', { d: 'M12 6Q7 3 2 4v14q5-1 10 2 5-3 10-2V4q-5-1-10 2v14' }),
+  h('path', { d: 'M15 4h4v8l-2-1.5-2 1.5z', fill: 'currentColor', stroke: 'none' }));
 const ReloadIcon = () => svg(16, h('path', { d: 'M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7' }));
 
-const Tag = ({ tone, children }) => P.Tag ? h(P.Tag, { tone }, children) : h('span', { className: 'dcw-muted' }, children);
-const Verdict = ({ verdict }) => VERDICTS[verdict] ? h(Tag, { tone: VERDICTS[verdict].tone }, VERDICTS[verdict].label) : null;
+const Tag = ({ tone, children }) => h('span', { className: 'dcw-tag', 'data-tone': tone }, children);
+const Verdict = ({ verdict, count }) => VERDICTS[verdict] ? h(Tag, { tone: VERDICTS[verdict].tone },
+  VERDICTS[verdict].label, count != null ? h('b', null, count) : null) : null;
 const Button = ({ primary, ghost, danger, size, icon, children, ...props }) => h('button', { type: 'button', className: 'dcw-btn',
   ...(primary ? { 'data-primary': '' } : {}), ...(ghost ? { 'data-ghost': '' } : {}), ...(danger ? { 'data-danger': '' } : {}), ...(size ? { 'data-size': size } : {}), ...props }, icon ?? null, children);
 /** A DSH product icon by name, or `fallback` when the primitives are unavailable. */
@@ -50,13 +53,13 @@ function Dropdown({ value, options, onChange, disabled, label, align = 'start', 
 function Cover({ libraryId, id, large, hasCover = true }) {
   const [failed, setFailed] = useState(false);
   const className = 'dcw-cover' + (large ? ' dcw-cover-lg' : '');
-  if (!hasCover || failed || !LIBRARY.test(libraryId || '')) return h('span', { className, 'aria-hidden': true });
+  if (!hasCover || failed || !LIBRARY.test(libraryId || '')) return h('span', { className, 'aria-hidden': true }, h(LibraryIcon, { size: large ? 24 : 16 }));
   return h('img', { className, ...thumbProps(libraryId, id, large ? 76 : 30), alt: '', loading: 'lazy', onError: () => setFailed(true) });
 }
 
 function CountChips({ counts }) {
-  return h('span', { className: 'dcw-chips' }, ...['delete', 'fix', 'review', 'ok'].filter(v => counts?.[v]).map(v =>
-    h(Tag, { key: v, tone: VERDICTS[v].tone }, `${VERDICTS[v].label} ${counts[v]}`)));
+  return h('span', { className: 'dcw-counts' }, ...['delete', 'fix', 'review', 'ok'].filter(v => counts?.[v]).map(v =>
+    h(Verdict, { key: v, verdict: v, count: counts[v] })));
 }
 
 function CountBar({ counts }) {

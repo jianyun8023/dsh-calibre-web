@@ -97,18 +97,18 @@ function EditBook({ book, page, onDone }) {
     return h('div', { className: 'dcw-field' }, h('span', { className: 'dcw-field-label', id: 'dce-' + key }, label),
       h('div', { className: 'dcl-rating', role: 'radiogroup', 'aria-labelledby': 'dce-' + key },
         ...[1, 2, 3, 4, 5].map(n => h('button', { key: n, type: 'button', role: 'radio', 'aria-checked': current === n, 'aria-label': `${n} 星`,
-          'data-on': n <= current || undefined, disabled: state.saving, onClick: () => pick(current === n ? 0 : n) }, '★')),
+          'data-on': n <= current || undefined, disabled: state.saving, onClick: () => pick(current === n ? 0 : n) }, n <= current ? '★' : '☆')),
         current ? h('button', { type: 'button', className: 'dcl-rating-clear', disabled: state.saving, onClick: () => pick(0) }, '清除') : h('span', { className: 'dcw-hint', style: { marginInlineStart: '8px' } }, '无评分')));
   };
   const custom = (base.custom ?? []).filter(c => c.editable);
   return h('form', { ref: form, className: 'dcl-detail dcl-edit', onSubmit: e => { e.preventDefault(); void save(); } },
     h('div', { className: 'dcl-detail-nav' }, h(Button, { ghost: true, size: 'sm', disabled: state.saving, icon: h(Chevron, { dir: 'Left', size: 14 }), onClick: onDone }, '返回')),
-    h('div', { className: 'dcl-edit-head' }, h('h2', null, '编辑元数据'), h('span', { className: 'dcw-muted' }, `${base.title || ''} · #${base.id}`)),
+    h('div', { className: 'dcl-edit-head' }, h('span', { className: 'dcw-muted' }, `编辑元数据 · #${base.id}`), h('h2', null, base.title || '未命名书籍')),
     state.conflict ? h('div', { className: 'dcl-banner', role: 'alert' },
       h('span', null, '这本书在你编辑时被修改过。'),
       h(Button, { onClick: () => { setBase(state.conflict); setValues(formValues(state.conflict)); setState({ saving: false, error: '', conflict: null }); } }, '载入最新内容（放弃我的修改）'),
       h(Button, { onClick: () => { const latest = state.conflict; setBase(latest); void save(latest.lastModified); } }, '用我的修改覆盖')) : null,
-    h('div', { className: 'dcl-edit-grid' },
+    h('section', { className: 'dcl-edit-grid', 'aria-label': '书目信息' },
       text('title', '书名'),
       text('authors', '作者', { hint: '多位作者用 & 分隔' }),
       text('series', '丛书'),
@@ -116,7 +116,13 @@ function EditBook({ book, page, onDone }) {
       text('publisher', '出版方'),
       text('pubdate', '出版日期', { type: 'date' }),
       ratingSelect('rating', '评分'),
-      text('languages', '语言', { hint: '语言代码，用逗号分隔，如 zho, eng' }),
+      text('languages', '语言', { hint: '语言代码用逗号分隔，如 zho, eng' })),
+    h('section', { className: 'dcl-edit-grid' },
+      h('h3', null, '分类与标识'),
+      text('tags', '标签', { hint: '用逗号分隔' }),
+      text('identifiers', '标识符', { multiline: true, rows: 3, hint: '每行一个，如 isbn:9787536692930 或 douban:2567698' })),
+    custom.length ? h('section', { className: 'dcl-edit-grid' },
+      h('h3', null, '自定义字段'),
       ...custom.map(c => c.datatype === 'bool'
         ? h(EditField, { key: c.key, id: 'dce-' + c.key, label: c.name }, h('select', { id: 'dce-' + c.key, value: values[c.key], onChange: set(c.key), disabled: state.saving },
           h('option', { value: '' }, '未设置'), h('option', { value: 'true' }, '是'), h('option', { value: 'false' }, '否')))
@@ -126,15 +132,14 @@ function EditBook({ book, page, onDone }) {
           : c.datatype === 'rating' ? h(Fragment, { key: c.key }, ratingSelect(c.key, c.name))
             : h(Fragment, { key: c.key }, text(c.key, c.name, {
               type: c.datatype === 'int' || c.datatype === 'float' ? 'number' : c.datatype === 'datetime' ? 'date' : undefined,
-              multiline: c.datatype === 'comments', hint: c.multiple ? '多个值用逗号分隔' : undefined })))),
-    text('tags', '标签', { hint: '用逗号分隔' }),
-    text('identifiers', '标识符', { multiline: true, rows: 3, hint: '每行一个，写成 类型:值，如 isbn:9787536692930、douban:2567698' }),
+              multiline: c.datatype === 'comments', hint: c.multiple ? '多个值用逗号分隔' : undefined })))) : null,
     text('comments', '简介', { multiline: true, rows: 8, hint: base.commentsHtml ? '原简介含格式，保存后只保留段落和换行。' : '空行分段。' }),
     state.error ? h('div', { className: 'dcw-error', role: 'alert' }, state.error) : null,
     h('div', { className: 'dcl-edit-footer' },
       h(Button, { primary: true, type: 'submit', disabled: !dirty || state.saving }, state.saving ? '正在保存…' : '保存'),
       h(Button, { disabled: state.saving, onClick: onDone }, '取消'),
-      diff.error ? h('span', { className: 'dcw-hint dcw-error' }, diff.error) : dirty ? h('span', { className: 'dcw-hint' }, `将修改 ${Object.keys(diff.changes).length} 个字段`) : null));
+      h('span', { className: diff.error ? 'dcw-hint dcw-error' : 'dcw-hint', role: 'status' },
+        diff.error || (dirty ? `将修改 ${Object.keys(diff.changes).length} 个字段` : ''))));
 }
 
 export { EditBook };

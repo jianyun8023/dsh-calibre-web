@@ -103,9 +103,15 @@ function SettingsForm({ form, credentials }) {
 
   const text = (path, label, { hint, placeholder, type = 'text', error } = {}) => h('div', { className: 'dcw-field' },
     h('label', { htmlFor: 'dcw-' + path }, label),
-    h('input', { id: 'dcw-' + path, type, value: values[path] ?? '', placeholder, disabled: !writable,
+    h('input', { id: 'dcw-' + path, type, value: values[path] ?? '', placeholder, disabled: !writable, 'aria-invalid': !!error,
       onChange: e => stage(path, e.target.value) }),
-    error ? h('span', { className: 'dcw-hint dcw-error' }, error) : hint ? h('span', { className: 'dcw-hint' }, hint) : null);
+    error ? h('span', { className: 'dcw-hint dcw-error', role: 'alert' }, error) : hint ? h('span', { className: 'dcw-hint' }, hint) : null);
+
+  const toggle = (path, label, hint) => h('div', { className: 'dcw-switchrow' },
+    h('div', { className: 'dcw-main' }, h('span', null, label), h('span', { className: 'dcw-hint', id: 'dcw-hint-' + path }, hint)),
+    P.Switch ? h(P.Switch, { checked: values[path], label, disabled: !writable, onChange: next => stage(path, next) })
+      : h('input', { type: 'checkbox', checked: values[path], disabled: !writable, 'aria-label': label,
+        'aria-describedby': 'dcw-hint-' + path, onChange: e => stage(path, e.target.checked) }));
 
   const libraries = test?.result?.libraries ? Object.entries(test.result.libraries) : [];
   const rulesReset = draft.rules === RESET;
@@ -125,47 +131,35 @@ function SettingsForm({ form, credentials }) {
     !writable ? h('div', { className: 'dcw-hint' }, '当前配置为只读，不能在这里修改。') : null,
     snapshot.status === 'unavailable' ? h('div', { className: 'dcw-hint' }, 'Host 没有提供 calibre-content-server 的配置，请确认插件已启用。') : null,
     h('section', { className: 'dcw-section' }, h('h3', null, '连接'),
-      text('baseUrl', 'Calibre 地址', { placeholder: 'http://192.168.1.10:8080/', hint: 'Calibre 内容服务器的地址', error: errors.baseUrl }),
+      text('baseUrl', 'Calibre 地址', { placeholder: 'http://192.168.1.10:8080/', error: errors.baseUrl }),
       text('username', '用户名', { hint: '匿名访问的服务器留空' }),
       P.SettingsSecretField
         ? h(P.SettingsSecretField, { id: 'dcw-password', label: '密码', hint: `保存在 DSH 凭据里（${values.passwordRef}），不写入配置文件。留空保持不变。`,
           text: password, disabled: !writable, onEdit: setPassword, configured: credential?.configured === true, stateLabel: credential?.configured ? '已设置' : '未设置' })
         : h('div', { className: 'dcw-field' }, h('label', { htmlFor: 'dcw-password' }, '密码'),
-          h('input', { id: 'dcw-password', type: 'password', autoComplete: 'new-password', value: password, onChange: e => setPassword(e.target.value) })),
-      h('div', { className: 'dcw-switchrow' },
-        h('div', { className: 'dcw-main' }, h('span', null, '允许明文 HTTP 上的 Basic 登录'),
-          h('span', { className: 'dcw-hint' }, '只在 Calibre 用 Basic 登录、地址又是 http:// 的远程服务器时才用到。密码会以可还原的形式经过网络，同一网络里的人可能截获；经过 Tailscale、WireGuard 等加密通道时风险较小。Calibre 默认在 HTTP 上使用 Digest，一般不需要打开。')),
-        P.Switch ? h(P.Switch, { checked: values.allowPlainBasic, label: '允许明文 HTTP 上的 Basic 登录', disabled: !writable, onChange: next => stage('allowPlainBasic', next) })
-          : h('input', { type: 'checkbox', checked: values.allowPlainBasic, onChange: e => stage('allowPlainBasic', e.target.checked) })),
+          h('input', { id: 'dcw-password', type: 'password', disabled: !writable, autoComplete: 'new-password', value: password, onChange: e => setPassword(e.target.value) }),
+          h('span', { className: 'dcw-hint' }, `${credential?.configured ? '已设置' : '未设置'} · 保存在 DSH 凭据里（${values.passwordRef}）。留空保持不变。`)),
+      toggle('allowPlainBasic', '允许明文 HTTP 上的 Basic 登录',
+        '仅用于要求 Basic 登录的远程 HTTP 服务器。密码可能被同一网络中的人截获。使用 Tailscale、WireGuard 等加密通道可降低风险。Calibre 默认使用 Digest，通常无需开启。'),
       h('div', { className: 'dcw-field' }, h('label', { htmlFor: 'dcw-libraryId' }, '书库'),
         libraries.length
           ? h('select', { id: 'dcw-libraryId', value: values.libraryId, disabled: !writable, onChange: e => stage('libraryId', e.target.value) },
             ...libraries.map(([id, name]) => h('option', { key: id, value: id }, `${name}（${id}）`)))
           : h('input', { id: 'dcw-libraryId', value: values.libraryId, disabled: !writable, onChange: e => stage('libraryId', e.target.value) }),
-        errors.libraryId ? h('span', { className: 'dcw-hint dcw-error' }, errors.libraryId) : h('span', { className: 'dcw-hint' }, '测试连接后可以从列表里选'),
+        errors.libraryId ? h('span', { className: 'dcw-hint dcw-error', role: 'alert' }, errors.libraryId)
+          : libraries.length ? null : h('span', { className: 'dcw-hint' }, '测试连接后可以从列表里选'),
       ),
       h('div', { className: 'dcw-footer' },
         h(Button, { onClick: runTest, disabled: test?.pending }, test?.pending ? '正在测试…' : '测试已保存的连接'),
-        test?.result ? h('span', { className: 'dcw-secondary' }, `已连接 · ${libraries.length} 个书库 · ${test.result.status?.account === 'password' ? '账号登录' : '匿名访问'}`) : null,
-        test?.error ? h('span', { className: 'dcw-error' }, test.error) : null)),
-    h('section', { className: 'dcw-section' }, h('h3', null, '写回'),
-      h('div', { className: 'dcw-switchrow' },
-        h('div', { className: 'dcw-main' }, h('span', null, '允许写回 Calibre'),
-          h('span', { className: 'dcw-hint' }, '开启后，审查结果里的待修正项会在回答末尾附一张确认卡片，点击后才写入，写入前会重新核对每本书。需要有写权限的账号；匿名访问时，calibre-server 需要用 --trusted-ips 放行 DSH 所在机器的 IP（同一台机器也可以用 --enable-local-write）。')),
-        P.Switch ? h(P.Switch, { checked: values.allowWrites, label: '允许写回 Calibre', disabled: !writable, onChange: next => stage('allowWrites', next) })
-          : h('input', { type: 'checkbox', checked: values.allowWrites, onChange: e => stage('allowWrites', e.target.checked) }))),
-    h('section', { className: 'dcw-section' }, h('h3', null, '删除'),
-      h('div', { className: 'dcw-switchrow' },
-        h('div', { className: 'dcw-main' }, h('span', null, '允许删除书籍'),
-          h('span', { className: 'dcw-hint' }, '开启后，你可以在书的详情页点「删除」，或在 AI 给出的处置卡片里勾选确认并执行，书会移到 Calibre 回收站（可在 Calibre 桌面版恢复，默认保留 14 天）。AI 自己不能删书。关闭时这两处的删除都无法执行。')),
-        P.Switch ? h(P.Switch, { checked: values.allowDeletes, label: '允许删除书籍', disabled: !writable, onChange: next => stage('allowDeletes', next) })
-          : h('input', { type: 'checkbox', checked: values.allowDeletes, onChange: e => stage('allowDeletes', e.target.checked) }))),
-    h('section', { className: 'dcw-section' }, h('h3', null, '外部目录'),
-      h('div', { className: 'dcw-switchrow' },
-        h('div', { className: 'dcw-main' }, h('span', null, '允许查询豆瓣'),
-          h('span', { className: 'dcw-hint' }, 'AI 补全元数据时可以按 ISBN 或书名、作者在豆瓣查找候选。查询会把这些信息发给 douban.com；关闭后只用书籍文件和书库里的信息。')),
-        P.Switch ? h(P.Switch, { checked: values.catalogLookup, label: '允许查询豆瓣', disabled: !writable, onChange: next => stage('catalogLookup', next) })
-          : h('input', { type: 'checkbox', checked: values.catalogLookup, onChange: e => stage('catalogLookup', e.target.checked) }))),
+        test?.result ? h('span', { className: 'dcw-secondary', role: 'status' }, `已连接 · ${libraries.length} 个书库 · ${test.result.status?.account === 'password' ? '账号登录' : '匿名访问'}`) : null,
+        test?.error ? h('span', { className: 'dcw-error', role: 'alert' }, test.error) : null)),
+    h('section', { className: 'dcw-section' }, h('h3', null, '书库权限与外部查询'),
+      toggle('allowWrites', '允许写回 Calibre',
+        '审查后可在确认卡片中应用修正。写入前会逐本核对，需要有写权限的账号。匿名访问需用 --trusted-ips 放行 DSH 主机的 IP，同机也可用 --enable-local-write。'),
+      toggle('allowDeletes', '允许删除书籍',
+        '仅在详情页或 AI 处置卡片中确认后，书籍才会移到 Calibre 回收站。可在桌面版恢复，默认保留 14 天。关闭后两处均无法删除。'),
+      toggle('catalogLookup', '允许查询豆瓣',
+        '补全元数据时，AI 会将 ISBN 或书名、作者发送到 douban.com 查找候选。关闭后只使用书籍文件和书库信息。')),
     h('section', { className: 'dcw-section' }, h('h3', null, '检查规则'),
       h('span', { className: 'dcw-hint' }, '默认与 CalibreMate 一致；最后三条（丛书、套装、期刊）是插件补充的规则。可以调整每条规则的处置等级或关闭它。'),
       h('div', { className: 'dcw-rules' }, ...RULES.flatMap(({ id, level: defaultLevel }) => [
@@ -173,10 +167,12 @@ function SettingsForm({ form, credentials }) {
         h('select', { key: id + 's', id: 'dcw-rule-' + id, className: 'dcw-select', disabled: !writable, value: currentLevels[id] ?? defaultLevel, onChange: e => setLevel(id, e.target.value) },
           ...['delete', 'fix', 'review', 'off'].map(v => h('option', { key: v, value: v }, (v === 'off' ? '关闭' : VERDICTS[v].label) + (v === defaultLevel ? '（默认）' : '')))),
       ])),
-      ...LISTS.map(([key, label, hint]) => h('div', { key, className: 'dcw-field' },
+      h('h3', null, '规则词表'),
+      h('span', { className: 'dcw-hint' }, '每行一项，也可以用逗号分隔。'),
+      h('div', { className: 'dcw-wordlists' }, ...LISTS.map(([key, label, hint]) => h('div', { key, className: 'dcw-field' },
         h('label', { htmlFor: 'dcw-list-' + key }, label),
         h('textarea', { id: 'dcw-list-' + key, value: listText(key), disabled: !writable, onChange: e => stage('rules.' + key, e.target.value) }),
-        h('span', { className: 'dcw-hint' }, (hint ? hint + '。' : '') + '每行一项，也可以用逗号分隔'))),
+        hint ? h('span', { className: 'dcw-hint' }, hint) : null))),
       h('div', { className: 'dcw-footer' },
         h(Button, { disabled: !writable, onClick: () => setDraft(d => ({ ...Object.fromEntries(Object.entries(d).filter(([k]) => !k.startsWith('rules.'))), rules: RESET })) }, '恢复默认规则'),
         rulesReset ? h('span', { className: 'dcw-hint' }, '保存后所有规则和词表恢复为 CalibreMate 默认值') : null)),
