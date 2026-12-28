@@ -20,24 +20,24 @@ function formValues(book) {
   };
 }
 
-/** Fields whose form value changed, converted to the edit API's values; or `{ error }`. */
+/** Fields whose form value changed, converted to the edit API's values; or `{ key, error }`. */
 function changedFields(book, initial, values) {
   const changes = {};
   for (const [key, value] of Object.entries(values)) {
     if (value === initial[key]) continue;
     switch (key) {
-      case 'title': changes.title = value.trim(); if (!changes.title) return { error: '书名不能为空' }; break;
-      case 'authors': changes.authors = splitAuthors(value); if (!changes.authors.length) return { error: '至少要有一位作者' }; break;
+      case 'title': changes.title = value.trim(); if (!changes.title) return { key, error: '书名不能为空' }; break;
+      case 'authors': changes.authors = splitAuthors(value); if (!changes.authors.length) return { key, error: '至少要有一位作者' }; break;
       case 'tags': changes.tags = splitList(value); break;
       case 'series': changes.series = value.trim(); break;
-      case 'series_index': { const n = value.trim() === '' ? 1 : Number(value); if (!Number.isFinite(n) || n < 0) return { error: '丛书序号要是数字' }; changes.series_index = n; break; }
+      case 'series_index': { const n = value.trim() === '' ? 1 : Number(value); if (!Number.isFinite(n) || n < 0) return { key, error: '丛书序号要是数字' }; changes.series_index = n; break; }
       case 'publisher': changes.publisher = value.trim(); break;
       case 'pubdate': changes.pubdate = value || null; break;
       case 'rating': changes.rating = Number(value) || 0; break;
-      case 'languages': { const codes = splitList(value).map(c => c.toLowerCase()); if (!codes.every(c => /^[a-z]{2,3}$/.test(c))) return { error: '语言请填语言代码，如 zho、eng' }; changes.languages = codes; break; }
+      case 'languages': { const codes = splitList(value).map(c => c.toLowerCase()); if (!codes.every(c => /^[a-z]{2,3}$/.test(c))) return { key, error: '语言请填语言代码，如 zho、eng' }; changes.languages = codes; break; }
       case 'identifiers': {
         const entries = value.split('\n').map(l => l.trim()).filter(Boolean).map(line => { const i = line.indexOf(':'); return i > 0 ? [line.slice(0, i).trim(), line.slice(i + 1).trim()] : null; });
-        if (entries.some(e => !e || !/^[a-z0-9_.-]{1,40}$/i.test(e[0]) || !e[1])) return { error: '标识符每行写成 类型:值，如 isbn:9787536692930' };
+        if (entries.some(e => !e || !/^[a-z0-9_.-]{1,40}$/i.test(e[0]) || !e[1])) return { key, error: '标识符每行写成 类型:值，如 isbn:9787536692930' };
         changes.identifiers = Object.fromEntries(entries);
         break;
       }
@@ -47,8 +47,8 @@ function changedFields(book, initial, values) {
         if (!column) break;
         if (value.trim() === '') { changes[key] = null; break; }
         if (column.multiple) changes[key] = splitList(value);
-        else if (column.datatype === 'int') { const n = Number(value); if (!Number.isSafeInteger(n)) return { error: `${column.name}要是整数` }; changes[key] = n; }
-        else if (column.datatype === 'float') { const n = Number(value); if (!Number.isFinite(n)) return { error: `${column.name}要是数字` }; changes[key] = n; }
+        else if (column.datatype === 'int') { const n = Number(value); if (!Number.isSafeInteger(n)) return { key, error: `${column.name}要是整数` }; changes[key] = n; }
+        else if (column.datatype === 'float') { const n = Number(value); if (!Number.isFinite(n)) return { key, error: `${column.name}要是数字` }; changes[key] = n; }
         else if (column.datatype === 'bool') changes[key] = value === 'true';
         else if (column.datatype === 'rating') changes[key] = Number(value) || 0;
         else changes[key] = value;
@@ -63,8 +63,9 @@ const EDIT_ERRORS = {
   book_not_found: '这本书已不存在。', field_not_editable: '有字段不能编辑。', invalid_value: '有字段的值不合法。', no_changes: '没有修改。',
 };
 
-function EditField({ id, label, hint, children }) {
-  return h('div', { className: 'dcw-field' }, h('label', { htmlFor: id }, label), children, hint ? h('span', { className: 'dcw-hint' }, hint) : null);
+function EditField({ id, label, hint, error, children }) {
+  return h('div', { className: 'dcw-field' }, h('label', { htmlFor: id }, label),
+    children, error || hint ? h('span', { id: id + '-hint', className: error ? 'dcw-hint dcw-error' : 'dcw-hint' }, error || hint) : null);
 }
 
 function EditBook({ book, page, onDone }) {
@@ -88,9 +89,14 @@ function EditBook({ book, page, onDone }) {
       setState({ saving: false, error: (EDIT_ERRORS[body.error] || statusText(body.error) || '保存失败') + field, conflict: null });
     } catch { setState({ saving: false, error: '保存失败，请检查连接后重试', conflict: null }); }
   }
-  const text = (key, label, opts = {}) => h(EditField, { id: 'dce-' + key, label, hint: opts.hint },
-    h(opts.multiline ? 'textarea' : 'input', { id: 'dce-' + key, value: values[key] ?? '', onChange: set(key), disabled: state.saving,
-      ...(opts.type ? { type: opts.type } : {}), ...(opts.rows ? { rows: opts.rows } : {}), ...(opts.placeholder ? { placeholder: opts.placeholder } : {}) }));
+  const text = (key, label, opts = {}) => {
+    const id = 'dce-' + key;
+    const error = diff.key === key ? diff.error : null;
+    return h(EditField, { id, label, hint: opts.hint, error },
+      h(opts.multiline ? 'textarea' : 'input', { id, 'aria-invalid': !!error, 'aria-describedby': error || opts.hint ? id + '-hint' : undefined,
+        value: values[key] ?? '', onChange: set(key), disabled: state.saving,
+        ...(opts.type ? { type: opts.type } : {}), ...(opts.rows ? { rows: opts.rows } : {}), ...(opts.placeholder ? { placeholder: opts.placeholder } : {}) }));
+  };
   const ratingSelect = (key, label) => {
     const current = Number(values[key]) || 0;
     const pick = (n) => setValues(vs => ({ ...vs, [key]: String(n) }));
@@ -102,8 +108,10 @@ function EditBook({ book, page, onDone }) {
   };
   const custom = (base.custom ?? []).filter(c => c.editable);
   return h('form', { ref: form, className: 'dcl-detail dcl-edit', onSubmit: e => { e.preventDefault(); void save(); } },
-    h('div', { className: 'dcl-detail-nav' }, h(Button, { ghost: true, size: 'sm', disabled: state.saving, icon: h(Chevron, { dir: 'Left', size: 14 }), onClick: onDone }, '返回')),
-    h('div', { className: 'dcl-edit-head' }, h('span', { className: 'dcw-muted' }, `编辑元数据 · #${base.id}`), h('h2', null, base.title || '未命名书籍')),
+    h('div', { className: 'dcl-detail-nav' },
+      h(Button, { ghost: true, size: 'sm', disabled: state.saving, icon: h(Chevron, { dir: 'Left', size: 14 }), onClick: onDone }, '返回'),
+      h('span', { className: 'dcw-muted' }, `编辑元数据 · #${base.id}`)),
+    h('h2', null, base.title || '未命名书籍'),
     state.conflict ? h('div', { className: 'dcl-banner', role: 'alert' },
       h('span', null, '这本书在你编辑时被修改过。'),
       h(Button, { onClick: () => { setBase(state.conflict); setValues(formValues(state.conflict)); setState({ saving: false, error: '', conflict: null }); } }, '载入最新内容（放弃我的修改）'),
@@ -139,7 +147,9 @@ function EditBook({ book, page, onDone }) {
       h(Button, { primary: true, type: 'submit', disabled: !dirty || state.saving }, state.saving ? '正在保存…' : '保存'),
       h(Button, { disabled: state.saving, onClick: onDone }, '取消'),
       h('span', { className: diff.error ? 'dcw-hint dcw-error' : 'dcw-hint', role: 'status' },
-        diff.error || (dirty ? `将修改 ${Object.keys(diff.changes).length} 个字段` : ''))));
+        diff.error
+          ? h('button', { type: 'button', className: 'dcw-link', onClick: () => form.current.elements.namedItem('dce-' + diff.key)?.focus() }, diff.error)
+          : dirty ? `将修改 ${Object.keys(diff.changes).length} 个字段` : '')));
 }
 
 export { EditBook };

@@ -56,7 +56,7 @@ function SkeletonGrid() {
 }
 
 const LIST_COLUMNS = [['title', '书名', 'sort'], ['authors', '作者', 'author_sort'], ['series', '丛书', 'series'],
-  ['publisher', '出版方', 'publisher'], ['year', '出版年', 'pubdate'], ['rating', '评分', 'rating'], ['quality', '质量', null]];
+  ['publisher', '出版方', 'publisher'], ['year', '出版年', 'pubdate'], ['rating', '评分', 'rating'], ['quality', '结论', null]];
 
 function BookTable({ page, selection, busy }) {
   const sortable = new Set(page.sorts.map(s => s.field));
@@ -76,7 +76,7 @@ function BookTable({ page, selection, busy }) {
         sortField && sortable.has(sortField)
           ? h('button', { type: 'button', className: 'dcl-th-sort', disabled: busy, onClick: headerSort(sortField) },
             label, field === sortField ? (order === 'asc' ? ' ↑' : ' ↓') : '')
-          : label)))),
+          : key === 'quality' ? h('span', { className: 'dcl-score' }, label, h('span', null, '质量分')) : label)))),
     h('tbody', null, ...page.books.filter(b => !b.missing).map(book => h('tr', { key: book.id, 'data-selected': selection.set.has(book.id) || undefined },
       cell('check', null, h('input', { type: 'checkbox', checked: selection.set.has(book.id), 'aria-label': `选择《${book.title}》`,
         onChange: () => {}, onClick: e => selection.toggle(book, e) })),
@@ -106,7 +106,7 @@ function Pager({ view, total, shown, sizes, busy }) {
     pages > 1 ? h(Fragment, null,
       h('button', { type: 'button', className: 'dcl-icon', disabled: busy || view.pageNumber <= 1, 'aria-label': '上一页', title: '上一页', onClick: () => library.navigate('previous') }, h(Chevron, { dir: 'Left', size: 14 })),
       h('form', { className: 'dcl-page-jump', onSubmit: go },
-        h('input', { type: 'number', min: 1, max: pages, value: text, 'aria-label': `页码，共 ${pages} 页`, onChange: e => setText(e.target.value), onBlur: go }),
+        h('input', { type: 'number', min: 1, max: pages, value: text, style: { width: `calc(${String(pages).length}ch + 16px)` }, 'aria-label': `页码，共 ${pages} 页`, onChange: e => setText(e.target.value), onBlur: go }),
         h('span', null, `/ ${pages}`)),
       h('button', { type: 'button', className: 'dcl-icon', disabled: busy || view.pageNumber >= pages, 'aria-label': '下一页', title: '下一页', onClick: () => library.navigate('next') }, h(Chevron, { dir: 'Right', size: 14 }))) : null);
 }

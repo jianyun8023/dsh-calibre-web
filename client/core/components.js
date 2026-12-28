@@ -57,16 +57,15 @@ function Cover({ libraryId, id, large, hasCover = true }) {
   return h('img', { className, ...thumbProps(libraryId, id, large ? 76 : 30), alt: '', loading: 'lazy', onError: () => setFailed(true) });
 }
 
-function CountChips({ counts }) {
-  return h('span', { className: 'dcw-counts' }, ...['delete', 'fix', 'review', 'ok'].filter(v => counts?.[v]).map(v =>
-    h(Verdict, { key: v, verdict: v, count: counts[v] })));
-}
-
-function CountBar({ counts }) {
-  const total = ['delete', 'fix', 'review', 'ok'].reduce((sum, v) => sum + (counts?.[v] ?? 0), 0);
+function AuditSummary({ counts }) {
+  const verdicts = ['delete', 'fix', 'review', 'ok'].filter(v => Number.isFinite(counts?.[v]));
+  const total = verdicts.reduce((sum, v) => sum + counts[v], 0);
   if (!total) return null;
-  return h('div', { className: 'dcw-bar', role: 'img', 'aria-label': ['delete', 'fix', 'review', 'ok'].map(v => `${VERDICTS[v].label} ${counts[v] ?? 0}`).join('，') },
-    ...['delete', 'fix', 'review', 'ok'].filter(v => counts[v]).map(v => h('span', { key: v, 'data-v': v, style: { width: (counts[v] / total * 100) + '%' } })));
+  return h('div', { className: 'dcw-summary' },
+    h('div', { className: 'dcw-counts' }, ...verdicts.map(v =>
+      h(Verdict, { key: v, verdict: v, count: counts[v] }))),
+    h('div', { className: 'dcw-bar', 'aria-hidden': true }, ...verdicts.map(v =>
+      h('span', { key: v, 'data-v': v, style: { flex: counts[v] } }))));
 }
 
 function FixDiff({ book, changes }) {
@@ -100,4 +99,4 @@ function BookCover({ libraryId, book, display = 160, badge, corner }) {
     corner ? h('span', { className: 'dcl-corner' }, corner) : null);
 }
 
-export { LibraryIcon, Tag, Verdict, Button, Cover, CountChips, CountBar, FixDiff, IssueList, BookCover, svg, Icon, Chevron, SparkleIcon, Dropdown, ReloadIcon };
+export { LibraryIcon, Tag, Verdict, Button, Cover, AuditSummary, FixDiff, IssueList, BookCover, svg, Icon, Chevron, SparkleIcon, Dropdown, ReloadIcon };

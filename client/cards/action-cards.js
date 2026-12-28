@@ -19,7 +19,7 @@ const REFUSALS = {
 const EVIDENCE_LABELS = { copyrightPage: '版权页', opf: 'EPUB 元数据', rules: '审查规则', current: '规范现有值' };
 const evidenceLabel = (e) => EVIDENCE_LABELS[e] ?? (String(e).startsWith('catalog:') ? '豆瓣' : e);
 const showValue = (v) => {
-  if (v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length)) return '（空）';
+  if (v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length)) return '';
   if (Array.isArray(v)) return v.join('、');
   return String(v);
 };
@@ -38,9 +38,10 @@ function ProposalRow({ change, checked, disabled, onChange, status }) {
       h('input', { type: 'checkbox', checked, disabled, onChange }),
       h('span', { className: 'dcl-proposal-main' },
         h('span', { className: 'dcl-proposal-head' }, h('strong', null, label),
-          h(Tag, { tone: 'neutral' }, evidenceLabel(evidence)), status ? h('span', { className: 'dcw-muted' }, status) : null),
-        h('span', { className: 'dcl-change' },
-          h('span', { className: 'dcw-old' }, preview(from)), ' → ', preview(to)),
+          evidence ? h('span', { className: 'dcw-hint' }, evidenceLabel(evidence)) : null),
+        status ? h('span', { className: 'dcw-muted' }, status) : null,
+        from ? h('span', { className: 'dcl-change dcw-muted' }, h('span', null, '原值'), h('span', null, preview(from))) : null,
+        h('span', { className: 'dcl-change' }, h('span', null, from ? '改为' : '新增'), h('span', null, preview(to) || '（清空）')),
         reason ? h('span', { className: 'dcw-hint' }, reason) : null)),
     long ? h('button', { type: 'button', className: 'dcw-link', 'aria-expanded': expanded,
       onClick: () => setExpanded(v => !v) }, expanded ? '收起' : '展开完整修改') : null);

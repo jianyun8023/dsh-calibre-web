@@ -64,7 +64,7 @@ function QualitySummary() {
   return h(Fragment, null,
     h('span', { className: 'dsh-calibre-quality' },
       scope ? h('span', { className: 'dcw-ellipsis', title: scope }, scope) : null,
-      h('strong', null, page.total), '本'),
+      h('span', { className: 'dcl-total' }, h('strong', null, page.total), ' 本')),
     counts.length ? h('span', { className: 'dcl-pagecounts', title: `规则 v${page.ruleVersion}，只统计本页` }, '本页',
       ...counts.map(v => h(Verdict, { key: v, verdict: v, count: page.counts[v] }))) : null);
 }

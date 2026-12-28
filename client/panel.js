@@ -142,7 +142,7 @@ function registerPanel(ctx) {
         h('button', { type: 'button', className: 'dcl-icon dcl-chat-toggle', 'aria-pressed': chatVisible,
           title: chatVisible ? '收起书库对话' : '打开书库对话', onClick: toggleChat },
           compact && showChat ? h(Chevron, { dir: 'Left', size: 16 }) : svg(16, h('path', { d: 'M20 11.5a8 8 0 0 1-8 8 9 9 0 0 1-4-.9L3 20l1.5-4.5A8 8 0 1 1 20 11.5Z' })),
-          compact && showChat ? '返回书库' : 'AI 对话')),
+          compact && showChat ? '返回书库' : h('span', { className: 'dcl-chat-label' }, 'AI 对话'))),
       h('div', { className: 'dsh-calibre-body' },
         h(LibraryMain, { hidden: compact && showChat, onAsk }),
         h('aside', { className: 'dsh-calibre-chat', hidden: !chatVisible, 'aria-label': 'AI 对话' },

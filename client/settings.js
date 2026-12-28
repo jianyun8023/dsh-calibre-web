@@ -104,8 +104,9 @@ function SettingsForm({ form, credentials }) {
   const text = (path, label, { hint, placeholder, type = 'text', error } = {}) => h('div', { className: 'dcw-field' },
     h('label', { htmlFor: 'dcw-' + path }, label),
     h('input', { id: 'dcw-' + path, type, value: values[path] ?? '', placeholder, disabled: !writable, 'aria-invalid': !!error,
+      'aria-describedby': error || hint ? 'dcw-hint-' + path : undefined,
       onChange: e => stage(path, e.target.value) }),
-    error ? h('span', { className: 'dcw-hint dcw-error', role: 'alert' }, error) : hint ? h('span', { className: 'dcw-hint' }, hint) : null);
+    (error || hint) ? h('span', { id: 'dcw-hint-' + path, className: error ? 'dcw-hint dcw-error' : 'dcw-hint', role: error ? 'alert' : undefined }, error || hint) : null);
 
   const toggle = (path, label, hint) => h('div', { className: 'dcw-switchrow' },
     h('div', { className: 'dcw-main' }, h('span', null, label), h('span', { className: 'dcw-hint', id: 'dcw-hint-' + path }, hint)),
@@ -114,6 +115,10 @@ function SettingsForm({ form, credentials }) {
         'aria-describedby': 'dcw-hint-' + path, onChange: e => stage(path, e.target.checked) }));
 
   const libraries = test?.result?.libraries ? Object.entries(test.result.libraries) : [];
+  const libraryField = {
+    id: 'dcw-libraryId', value: values.libraryId, disabled: !writable, onChange: e => stage('libraryId', e.target.value),
+    'aria-invalid': !!errors.libraryId, 'aria-describedby': errors.libraryId ? 'dcw-library-error' : undefined,
+  };
   const rulesReset = draft.rules === RESET;
   const currentLevels = 'rules.levels' in draft ? draft['rules.levels'] : rulesReset ? {} : (savedRules.levels ?? {});
   const setLevel = (id, value) => {
@@ -143,10 +148,10 @@ function SettingsForm({ form, credentials }) {
         '仅用于要求 Basic 登录的远程 HTTP 服务器。密码可能被同一网络中的人截获。使用 Tailscale、WireGuard 等加密通道可降低风险。Calibre 默认使用 Digest，通常无需开启。'),
       h('div', { className: 'dcw-field' }, h('label', { htmlFor: 'dcw-libraryId' }, '书库'),
         libraries.length
-          ? h('select', { id: 'dcw-libraryId', value: values.libraryId, disabled: !writable, onChange: e => stage('libraryId', e.target.value) },
+          ? h('select', libraryField,
             ...libraries.map(([id, name]) => h('option', { key: id, value: id }, `${name}（${id}）`)))
-          : h('input', { id: 'dcw-libraryId', value: values.libraryId, disabled: !writable, onChange: e => stage('libraryId', e.target.value) }),
-        errors.libraryId ? h('span', { className: 'dcw-hint dcw-error', role: 'alert' }, errors.libraryId)
+          : h('input', libraryField),
+        errors.libraryId ? h('span', { id: 'dcw-library-error', className: 'dcw-hint dcw-error', role: 'alert' }, errors.libraryId)
           : libraries.length ? null : h('span', { className: 'dcw-hint' }, '测试连接后可以从列表里选'),
       ),
       h('div', { className: 'dcw-footer' },
@@ -162,11 +167,14 @@ function SettingsForm({ form, credentials }) {
         '补全元数据时，AI 会将 ISBN 或书名、作者发送到 douban.com 查找候选。关闭后只使用书籍文件和书库信息。')),
     h('section', { className: 'dcw-section' }, h('h3', null, '检查规则'),
       h('span', { className: 'dcw-hint' }, '默认与 CalibreMate 一致；最后三条（丛书、套装、期刊）是插件补充的规则。可以调整每条规则的处置等级或关闭它。'),
-      h('div', { className: 'dcw-rules' }, ...RULES.flatMap(({ id, level: defaultLevel }) => [
-        h('label', { key: id + 'l', htmlFor: 'dcw-rule-' + id }, RULE_LABEL[id]),
-        h('select', { key: id + 's', id: 'dcw-rule-' + id, className: 'dcw-select', disabled: !writable, value: currentLevels[id] ?? defaultLevel, onChange: e => setLevel(id, e.target.value) },
-          ...['delete', 'fix', 'review', 'off'].map(v => h('option', { key: v, value: v }, (v === 'off' ? '关闭' : VERDICTS[v].label) + (v === defaultLevel ? '（默认）' : '')))),
-      ])),
+      h('div', { className: 'dcw-rules' }, ...RULES.map(({ id, level: defaultLevel }) => {
+        const level = currentLevels[id] ?? defaultLevel;
+        return h('div', { key: id, className: 'dcw-rule', 'data-custom': level !== defaultLevel || undefined },
+          h('label', { htmlFor: 'dcw-rule-' + id }, RULE_LABEL[id],
+            level !== defaultLevel ? h('span', { className: 'dcw-hint' }, `默认${VERDICTS[defaultLevel]?.label ?? '关闭'}`) : null),
+          h('select', { id: 'dcw-rule-' + id, className: 'dcw-select', disabled: !writable, value: level, onChange: e => setLevel(id, e.target.value) },
+            ...['delete', 'fix', 'review', 'off'].map(v => h('option', { key: v, value: v }, (v === 'off' ? '关闭' : VERDICTS[v].label) + (v === defaultLevel && v !== level ? '（默认）' : '')))));
+      })),
       h('h3', null, '规则词表'),
       h('span', { className: 'dcw-hint' }, '每行一项，也可以用逗号分隔。'),
       h('div', { className: 'dcw-wordlists' }, ...LISTS.map(([key, label, hint]) => h('div', { key, className: 'dcw-field' },

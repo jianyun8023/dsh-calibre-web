@@ -3,7 +3,7 @@ import { h, Fragment, useMemo, useState } from '../core/react.js';
 import { RULE_LABEL, FILTER_LABELS } from '../core/labels.js';
 import { statusText } from '../core/api.js';
 import { useApi } from '../core/hooks.js';
-import { LibraryIcon, Tag, Verdict, Button, Cover, CountChips, CountBar, FixDiff, IssueList } from '../core/components.js';
+import { LibraryIcon, Tag, Verdict, Button, Cover, AuditSummary, FixDiff, IssueList } from '../core/components.js';
 import { formatSize } from '../core/format.js';
 
 function BookRow({ book, libraryId, openBook }) {
@@ -14,7 +14,7 @@ function BookRow({ book, libraryId, openBook }) {
       h('span', { className: 'dcw-ellipsis' }, book.title || `#${book.id}`),
       sub ? h('span', { className: 'dcw-muted dcw-ellipsis' }, sub) : null),
     book.verdict ? h(Verdict, { verdict: book.verdict }) : null,
-    Number.isFinite(book.score) ? h('span', { className: 'dcw-score' }, book.score) : null);
+    Number.isFinite(book.score) ? h('span', { className: 'dcw-score', title: '质量分' }, book.score) : null);
 }
 
 function BookList({ books, libraryId, openBook, useDisclosure, initial = 5 }) {
@@ -108,11 +108,11 @@ function SearchCard({ data, openBook, useDisclosure }) {
 }
 
 function AuditCard({ data, openBook, useDisclosure }) {
-  const where = data.page?.query ? `搜索“${data.page.query}”` : '当前页';
+  const where = data.page?.query ? `搜索“${data.page.query}”` : null;
   return h('div', { className: 'dcw-card' },
     h('div', { className: 'dcw-head' }, h('span', { className: 'dcw-title' }, '本页质量审查'),
       h('span', { className: 'dcw-muted' }, [where, data.page?.pageNumber ? `第 ${data.page.pageNumber} 页` : null, `规则 v${data.ruleVersion}`].filter(Boolean).join(' · '))),
-    h(CountBar, { counts: data.counts }), h(CountChips, { counts: data.counts }),
+    h(AuditSummary, { counts: data.counts }),
     data.books?.length ? h(BookList, { books: data.books, libraryId: data.libraryId, openBook, useDisclosure }) : h('div', { className: 'dcw-muted' }, '这一页的书都合格'),
     h(WriteNote, { data }));
 }
@@ -131,7 +131,7 @@ function LibraryCard({ data, openBook, useDisclosure }) {
       h('span', { className: 'dcw-muted' }, [`读取 ${scope.scanned ?? 0}/${scope.total ?? 0} 本`, data.averageScore !== null && data.averageScore !== undefined ? `平均 ${data.averageScore} 分` : null,
         `规则 v${data.ruleVersion}`].filter(Boolean).join(' · '))),
     scope.truncated ? h('div', { className: 'dcw-hint' }, '只读取了一部分书；需要时让 AI 调大 limit 再审查。') : null,
-    h(CountBar, { counts: data.counts }), h(CountChips, { counts: data.counts }),
+    h(AuditSummary, { counts: data.counts }),
     rules.length ? h('dl', { className: 'dcw-rule-counts' }, ...rules.map(([rule, n]) => h('div', { key: rule },
       h('dt', null, RULE_LABEL[rule] || rule), h('dd', null, n)))) : null,
     data.duplicateGroups ? h('div', { className: 'dcw-secondary' }, `疑似重复 ${data.duplicateGroups} 组`) : null,
