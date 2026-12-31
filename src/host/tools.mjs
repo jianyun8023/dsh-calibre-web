@@ -1,7 +1,7 @@
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import { auditPage, auditLibrary } from '../application/audit.mjs';
 import { FIELDS } from '../domain/metadata.mjs';
-import { DECISIONS } from '../application/decisions.mjs';
+import { DECISIONS } from '../shared/cards.mjs';
 import { ACTIONS, MAX_SELECTED, PAGE_SIZES, VERDICT_FILTERS } from '../application/library-view.mjs';
 import { applyCard, proposeChanges, proposeDecisions, cardBlock } from './proposals.mjs';
 

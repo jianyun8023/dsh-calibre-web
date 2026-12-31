@@ -1,4 +1,5 @@
 import { LIBRARY } from '../../src/shared/library.mjs';
+import { DECISIONS, DECISION_LABELS, MAX_CARD_BOOKS, MAX_DECISION_ITEMS, canonicalJson, uniqueBy } from '../../src/shared/cards.mjs';
 import { FIELD_LABELS } from '../../src/shared/protocol.mjs';
 import { h, Fragment, useMemo, useState } from '../core/react.js';
 import { Tag, Button, FixDiff, BookCover } from '../core/components.js';
@@ -24,6 +25,26 @@ const showValue = (v) => {
   return String(v);
 };
 const FIELD_SKIPS = { changed: '确认前已被修改，未写入', missing: '书已不存在', forbidden: 'Calibre 拒绝写入', unauthorized: 'Calibre 账号或密码不正确', failed: '写入失败' };
+const UPDATE_REFUSALS = { ...REFUSALS, nothing_selected: '至少勾选一项。' };
+const written = (data) => (data.applied?.length ?? 0) + (data.unverified?.length ?? 0);
+
+/** The card's settled state and the apply/dismiss request every card body sends. */
+function useCardAction(act, decision, refusals) {
+  const [pending, setPending] = useState(false);
+  const [message, setMessage] = useState('');
+  const [local, setLocal] = useState(undefined);
+  const current = decision ?? local;
+  async function run(verb, payload) {
+    setPending(true); setMessage('');
+    try {
+      const result = await act(verb, payload);
+      if (!result) setMessage('暂时无法确认结果，请重新连接后查看卡片状态。');
+      else if (result.status === 'refused') setMessage(refusals[result.reason] || result.reason);
+      else if (result.status === 'settled') { setLocal(result.decision); if (verb === 'apply') void library.reload(); }
+    } finally { setPending(false); }
+  }
+  return { current, data: current?.data ?? {}, open: !current || current.phase === 'failed', pending, message, run };
+}
 
 function ProposalRow({ change, checked, disabled, onChange, status }) {
   const { field, evidence, reason } = change;
@@ -56,22 +77,8 @@ function UpdateMetadataBody({ proposal, decision, summary, fallback, act }) {
   const details = problem ? raw : { ...raw, changes: unique.list };
   const valid = !problem;
   const [picked, setPicked] = useState(() => new Set(valid ? details.changes.filter(c => c.selected !== false).map(c => c.field) : []));
-  const [pending, setPending] = useState(false);
-  const [message, setMessage] = useState('');
-  const [local, setLocal] = useState(undefined);
+  const { current, data, open, pending, message, run } = useCardAction(act, decision, UPDATE_REFUSALS);
   if (!valid) return h(CardProblem, { problem, fallback });
-  const current = decision ?? local;
-  const data = current?.data ?? {};
-  const open = !current || current.phase === 'failed';
-  async function run(verb) {
-    setPending(true); setMessage('');
-    try {
-      const result = await act(verb, verb === 'apply' ? { fields: [...picked] } : undefined);
-      if (!result) setMessage('暂时无法确认结果，请重新连接后查看卡片状态。');
-      else if (result.status === 'refused') setMessage(REFUSALS[result.reason] || (result.reason === 'nothing_selected' ? '至少勾选一项。' : result.reason));
-      else if (result.status === 'settled') { setLocal(result.decision); if (verb === 'apply') void library.reload(); }
-    } finally { setPending(false); }
-  }
   const fieldState = (field) => data.applied?.includes(field) ? '已写入' : data.unverified?.includes(field) ? '已写入，读回不一致'
     : FIELD_SKIPS[data.skipped?.find(s => s.field === field)?.reason] ?? null;
   return h('div', { className: 'dcw-card', style: { margin: 0 } },
@@ -84,15 +91,14 @@ function UpdateMetadataBody({ proposal, decision, summary, fallback, act }) {
     }))),
     current?.phase === 'dismissed' ? h('div', { className: 'dcw-muted', role: 'status' }, '已忽略') : null,
     current && current.phase !== 'dismissed' ? h('div', { role: 'status', className: current.phase === 'failed' ? 'dcw-error' : 'dcw-secondary' },
-      current.phase === 'applied' ? `已写入 ${(data.applied?.length ?? 0) + (data.unverified?.length ?? 0)} 项` :
-        current.phase === 'partial' ? `已写入 ${(data.applied?.length ?? 0) + (data.unverified?.length ?? 0)} 项，${data.skipped?.length ?? 0} 项未写入` : '没有写入任何字段') : null,
+      current.phase === 'applied' ? `已写入 ${written(data)} 项` :
+        current.phase === 'partial' ? `已写入 ${written(data)} 项，${data.skipped?.length ?? 0} 项未写入` : '没有写入任何字段') : null,
     message ? h('div', { className: 'dcw-error', role: 'alert' }, message) : null,
     open ? h('div', { className: 'dcw-footer' },
-      h(Button, { primary: true, disabled: pending || picked.size === 0, onClick: () => run('apply') }, pending ? '正在写入…' : current ? '重试' : `应用所选（${picked.size}）`),
+      h(Button, { primary: true, disabled: pending || picked.size === 0, onClick: () => run('apply', { fields: [...picked] }) }, pending ? '正在写入…' : current ? '重试' : `应用所选（${picked.size}）`),
       h(Button, { disabled: pending, onClick: () => run('dismiss') }, '暂不需要')) : null);
 }
 
-const DECISION_LABELS = { delete: '删除', update: '修改', keep: '保留' };
 const DECISION_SKIPS = { changed: '确认前已被修改，未处理', missing: '书已不存在', last_in_group: '是这一组最后一本，已保留', still_present: '删除后仍在书库里',
   forbidden: 'Calibre 拒绝操作：账号没有权限；匿名访问时需要用 --trusted-ips 放行', unauthorized: 'Calibre 账号或密码不正确', failed: '操作失败' };
 const DECISION_REFUSALS = { ...REFUSALS, deletes_disabled: '删除未开启。到 设置 → Calibre 书库 打开“允许删除书籍”后再试。',
@@ -102,21 +108,17 @@ const DECISION_REFUSALS = { ...REFUSALS, deletes_disabled: '删除未开启。�
 function DecisionsBody({ proposal, decision, summary, fallback, act }) {
   const raw = proposal.details;
   const shaped = raw && LIBRARY.test(raw.libraryId ?? '') && Array.isArray(raw.items) && raw.items.length > 0
-    && raw.items.every(i => Number.isSafeInteger(i?.id) && i.id > 0 && ['delete', 'update', 'keep'].includes(i.decision));
+    && raw.items.every(i => Number.isSafeInteger(i?.id) && i.id > 0 && DECISIONS.includes(i.decision));
   const unique = shaped ? uniqueBy(raw.items, i => i.id, i => JSON.stringify([i.decision, i.group ?? null, i.changes ?? null])) : null;
-  const problem = !shaped ? '有条目格式不对' : unique.conflict ? `同一本书（#${unique.conflict}）出现了两次，处置不一致` : unique.list.length > 50 ? '一张卡片最多 50 本书' : '';
+  const problem = !shaped ? '有条目格式不对' : unique.conflict ? `同一本书（#${unique.conflict}）出现了两次，处置不一致`
+    : unique.list.length > MAX_DECISION_ITEMS ? `一张卡片最多 ${MAX_DECISION_ITEMS} 本书` : '';
   const details = problem ? raw : { ...raw, items: unique.list };
   const valid = !problem;
   const [choices, setChoices] = useState(() => valid ? Object.fromEntries(details.items.map(i => [i.id, i.decision])) : {});
   const [fields, setFields] = useState(() => valid ? Object.fromEntries(details.items.filter(i => i.changes).map(i => [i.id, i.changes.filter(c => c.selected !== false).map(c => c.field)])) : {});
   const [confirmed, setConfirmed] = useState(false);
-  const [pending, setPending] = useState(false);
-  const [message, setMessage] = useState('');
-  const [local, setLocal] = useState(undefined);
+  const { current, data, open, pending, message, run } = useCardAction(act, decision, DECISION_REFUSALS);
   if (!valid) return h(CardProblem, { problem, fallback });
-  const current = decision ?? local;
-  const data = current?.data ?? {};
-  const open = !current || current.phase === 'failed';
   // An update with no field ticked keeps the book instead of blocking the whole card.
   const effectiveOf = (i) => choices[i.id] === 'update' && !(fields[i.id]?.length) ? 'keep' : choices[i.id];
   const count = (d) => details.items.filter(i => effectiveOf(i) === d).length;
@@ -127,16 +129,6 @@ function DecisionsBody({ proposal, decision, summary, fallback, act }) {
   const emptied = [...groups.entries()].filter(([, ids]) => ids.every(id => choices[id] === 'delete')).map(([g]) => g);
   const setChoice = (id, value) => { setChoices(c => ({ ...c, [id]: value })); setConfirmed(false); };
   const toggleField = (id, field) => setFields(f => { const list = f[id] ?? []; return { ...f, [id]: list.includes(field) ? list.filter(x => x !== field) : [...list, field] }; });
-  async function run(verb) {
-    setPending(true); setMessage('');
-    try {
-      const payload = verb === 'apply' ? { choices: effective, fields, confirmDelete: confirmed } : undefined;
-      const result = await act(verb, payload);
-      if (!result) setMessage('暂时无法确认结果，请重新连接后查看卡片状态。');
-      else if (result.status === 'refused') setMessage(DECISION_REFUSALS[result.reason] || result.reason);
-      else if (result.status === 'settled') { setLocal(result.decision); if (verb === 'apply') void library.reload(); }
-    } finally { setPending(false); }
-  }
   const outcomeOf = (id) => {
     if (!current || current.phase === 'dismissed') return null;
     if (data.deleted?.includes(id)) return '已移到回收站';
@@ -174,7 +166,7 @@ function DecisionsBody({ proposal, decision, summary, fallback, act }) {
               onChange: () => toggleField(item.id, c.field),
             }))) : null,
             outcome ? h('span', { className: 'dcw-secondary', role: 'status' }, outcome) : null),
-          h('div', { className: 'dcl-choice', role: 'radiogroup', 'aria-label': `《${item.title}》的处置` }, ...DECISIONS_ORDER.filter(d => d !== 'update' || item.changes?.length).map(d =>
+          h('div', { className: 'dcl-choice', role: 'radiogroup', 'aria-label': `《${item.title}》的处置` }, ...DECISIONS.filter(d => d !== 'update' || item.changes?.length).map(d =>
             h('button', { key: d, type: 'button', role: 'radio', 'aria-checked': choice === d, 'data-d': d, disabled: !open || pending, onClick: () => setChoice(item.id, d) }, DECISION_LABELS[d])))));
     })),
     emptied.length ? h('div', { className: 'dcw-error' }, `重复组 ${emptied.join('、')} 至少要保留一本。`) : null,
@@ -190,27 +182,12 @@ function DecisionsBody({ proposal, decision, summary, fallback, act }) {
         data.kept?.length ? `保留 ${data.kept.length} 本` : null, data.skipped?.length ? `${data.skipped.length} 本未处理` : null].filter(Boolean).join('，') || '没有执行任何操作') : null,
     message ? h('div', { className: 'dcw-error', role: 'alert' }, message) : null,
     open ? h('div', { className: 'dcw-footer' },
-      h(Button, { primary: true, disabled: blocked, onClick: () => run('apply') }, pending ? '正在执行…'
-        : acting === 0 ? '全部保留' : `执行（${[['delete', '删除'], ['update', '修改'], ['keep', '保留']].filter(([d]) => count(d)).map(([d, l]) => `${l} ${count(d)}`).join('，')}）`),
+      h(Button, { primary: true, disabled: blocked, onClick: () => run('apply', { choices: effective, fields, confirmDelete: confirmed }) }, pending ? '正在执行…'
+        : acting === 0 ? '全部保留' : `执行（${Object.entries(DECISION_LABELS).filter(([d]) => count(d)).map(([d, l]) => `${l} ${count(d)}`).join('，')}）`),
       h(Button, { disabled: pending, onClick: () => run('dismiss') }, '暂不处理')) : null);
 }
-const DECISIONS_ORDER = ['delete', 'update', 'keep'];
-
 // The Host refuses every action on a card whose details fail its checks, so the
 // bodies run the same structural checks first and say what is wrong.
-const canonicalJson = (v) => JSON.stringify(v && typeof v === 'object' && !Array.isArray(v) ? Object.keys(v).sort().map(k => [k, v[k]]) : v ?? null);
-/** Drop repeats that say the same thing; `{ conflict: id }` when a repeat disagrees. */
-function uniqueBy(list, idOf, keyOf) {
-  const seen = new Map();
-  const out = [];
-  for (const item of list) {
-    const id = idOf(item), key = keyOf(item);
-    if (seen.has(id)) { if (seen.get(id) !== key) return { conflict: id }; continue; }
-    seen.set(id, key);
-    out.push(item);
-  }
-  return { list: out };
-}
 function CardProblem({ problem, fallback }) {
   return h(Fragment, null, fallback,
     h('div', { className: 'dcw-error', role: 'alert', style: { marginTop: '8px', fontSize: '13px' } }, `这张卡片的内容有误：${problem}，无法执行。请让 AI 重新生成卡片。`));
@@ -223,30 +200,14 @@ function parseCardDetails(details) {
   }
   const r = uniqueBy(details.books, b => b.id, b => canonicalJson(b.changes));
   if (r.conflict) return { problem: `同一本书（#${r.conflict}）出现了两次，修改内容不一致` };
-  if (r.list.length > 30) return { problem: '一张卡片最多 30 本书' };
+  if (r.list.length > MAX_CARD_BOOKS) return { problem: `一张卡片最多 ${MAX_CARD_BOOKS} 本书` };
   return { libraryId: details.libraryId, books: r.list };
 }
 
 function ApplyFixesBody({ proposal, decision, summary, fallback, act }) {
   const details = useMemo(() => parseCardDetails(proposal.details), [proposal.details]);
-  const [pending, setPending] = useState(false);
-  const [message, setMessage] = useState('');
-  const [local, setLocal] = useState(undefined);
-  const current = decision ?? local;
+  const { current, data, open, pending, message, run } = useCardAction(act, decision, REFUSALS);
   if (details.problem) return h(CardProblem, { problem: details.problem, fallback });
-  async function run(verb) {
-    setPending(true); setMessage('');
-    try {
-      const result = await act(verb);
-      if (!result) setMessage('暂时无法确认结果，请重新连接后查看卡片状态。');
-      else if (result.status === 'refused') setMessage(REFUSALS[result.reason] || result.reason);
-      else if (result.status === 'settled') {
-        setLocal(result.decision);
-        if (verb === 'apply') void library.reload();
-      }
-    } finally { setPending(false); }
-  }
-  const data = current?.data ?? {};
   const skipped = data.skipped ?? [];
   const byId = new Map(details.books.map(book => [book.id, book]));
   const done = current && current.phase !== 'dismissed';
@@ -256,13 +217,13 @@ function ApplyFixesBody({ proposal, decision, summary, fallback, act }) {
       h('strong', null, `#${book.id} ${book.title || ''}`), h(FixDiff, { book: { title: book.title }, changes: book.changes })))),
     current?.phase === 'dismissed' ? h('div', { className: 'dcw-muted', role: 'status' }, '已忽略') : null,
     done ? h('div', { role: 'status', className: current.phase === 'failed' ? 'dcw-error' : 'dcw-secondary' },
-      current.phase === 'applied' ? `已写入 ${(data.applied?.length ?? 0) + (data.unverified?.length ?? 0)} 本书` :
-        current.phase === 'partial' ? `已写入 ${(data.applied?.length ?? 0) + (data.unverified?.length ?? 0)} 本，${skipped.length} 本未写入` : '没有写入任何书') : null,
+      current.phase === 'applied' ? `已写入 ${written(data)} 本书` :
+        current.phase === 'partial' ? `已写入 ${written(data)} 本，${skipped.length} 本未写入` : '没有写入任何书') : null,
     done && data.unverified?.length ? h('div', { className: 'dcw-hint' }, `${data.unverified.length} 本写入后读回的值与卡片不一致，请在书库里核对。`) : null,
     done && skipped.length ? h('ul', { className: 'dcw-issues' }, ...skipped.slice(0, 10).map(s => h('li', { key: s.id },
       h('span', null, `#${s.id} ${byId.get(s.id)?.title ?? ''}`), h('span', { className: 'dcw-muted' }, SKIP_REASONS[s.reason] || s.reason)))) : null,
     message ? h('div', { className: 'dcw-error', role: 'alert' }, message) : null,
-    !current || current.phase === 'failed' ? h('div', { className: 'dcw-footer' },
+    open ? h('div', { className: 'dcw-footer' },
       h(Button, { primary: true, disabled: pending, onClick: () => run('apply') }, pending ? '正在写入…' : current ? '重试' : `应用 ${details.books.length} 项修正`),
       h(Button, { disabled: pending, onClick: () => run('dismiss') }, '暂不需要')) : null);
 }

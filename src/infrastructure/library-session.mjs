@@ -68,7 +68,6 @@ export function createLibrarySession(ctx, { home = process.env.DSH_HOME || join(
   }
 
   return {
-    path,
     /** The Workspace (created on first use) and the saved Session id. */
     async info() {
       ready ??= prepare().catch((error) => { ready = null; throw error; });

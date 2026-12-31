@@ -1,11 +1,11 @@
-import { CalibreError } from '../domain/calibre-error.mjs';
+import { quoteSearch as quote } from '../shared/library.mjs';
 import { bookCard } from './book-card.mjs';
 import { PAGE_SIZES, VERDICT_FILTERS } from './library-view.mjs';
+import { readBook } from './reads.mjs';
 
 const SUGGEST_FIELDS = [['authors', '作者'], ['tags', '标签'], ['series', '丛书'], ['publisher', '出版方']];
 const NAMES_MS = 10 * 60 * 1000;
 const RELATED = 12;
-const quote = (value) => '"=' + String(value).replace(/["\\]/g, '\\$&') + '"';
 
 /**
  * The books the detail page lists under a book: others in its series, by
@@ -38,7 +38,7 @@ export function createLibraryQueries(runtime, view) {
   }
 
   async function openBook({ libraryId, bookId }, signal, { rules = runtime.rules(), detail = false, customColumns } = {}) {
-    const raw = (await runtime.client().books(libraryId, [bookId], signal))?.[String(bookId)];
+    const raw = await readBook(runtime.client(), libraryId, bookId, signal);
     if (!raw) return { id: bookId, missing: true };
     const book = bookCard(bookId, raw, rules, { detail, customColumns });
     book.related = await relatedBooks(runtime, libraryId, book, rules, signal);
@@ -49,14 +49,14 @@ export function createLibraryQueries(runtime, view) {
   async function pageData(signal) {
     const rules = runtime.rules();
     const current = view.view();
-    const [meta, { total, ids: pageIds, raw, filterInfo }] = await Promise.all([view.meta(current.libraryId, signal), view.page(signal)]);
+    const metaRead = view.meta(current.libraryId, signal);
+    const [meta, { total, ids: pageIds, raw, filterInfo }, detail] = await Promise.all([metaRead, view.page(signal),
+      current.bookId ? metaRead.then(m => openBook(current, signal, { rules, detail: true, customColumns: m.customColumns })) : null]);
     const books = pageIds.map(id => raw?.[String(id)] ? bookCard(id, raw[String(id)], rules) : { id, missing: true });
     const counts = { delete: 0, fix: 0, review: 0, ok: 0 };
     for (const book of books) if (book.verdict) counts[book.verdict]++;
-    const detail = current.bookId ? await openBook(current, signal, { rules, detail: true, customColumns: meta.customColumns }) : null;
     return {
       status: 'ok', view: current, total, ruleVersion: rules.version, counts, books, detail, filterInfo,
-      fixable: books.filter(book => book.proposedFix).length,
       calibreUrl: runtime.client().base.href,
       allowWrites: runtime.allowWrites(), allowDeletes: runtime.allowDeletes(),
       sorts: meta.sorts, virtualLibraries: meta.virtualLibraries, categories: meta.categories,
@@ -67,7 +67,7 @@ export function createLibraryQueries(runtime, view) {
   async function getBook(id, signal) {
     if (!Number.isSafeInteger(id) || id <= 0) return { status: 'invalid_book' };
     const libraryId = view.view().libraryId;
-    const raw = (await runtime.client().books(libraryId, [id], signal))?.[String(id)];
+    const raw = await readBook(runtime.client(), libraryId, id, signal);
     if (!raw) return { status: 'book_not_found', id };
     const rules = runtime.rules();
     const { customColumns } = await view.meta(libraryId, signal);
@@ -82,13 +82,7 @@ export function createLibraryQueries(runtime, view) {
     const { sorts, virtualLibraries } = await view.meta(libraryId, signal);
     if (!sorts.some(o => o.field === field) || !['asc', 'desc'].includes(order)) return { status: 'unsupported_sort', sorts: sorts.map(o => o.field) };
     if (options.vl && !virtualLibraries.includes(options.vl)) return { status: 'unknown_virtual_library', virtualLibraries };
-    let found;
-    try {
-      found = await runtime.client().search(libraryId, { query: options.query ?? '', offset, num, sort: field, sortOrder: order, vl: options.vl ?? '', signal });
-    } catch (error) {
-      if (error instanceof CalibreError && error.status === 500) return { status: 'invalid_query', query: options.query };
-      throw error;
-    }
+    const found = await runtime.client().search(libraryId, { query: options.query ?? '', offset, num, sort: field, sortOrder: order, vl: options.vl ?? '', signal });
     const rules = runtime.rules();
     const raw = found.ids.length ? await runtime.client().books(libraryId, found.ids, signal) : {};
     const books = found.ids.map(id => {

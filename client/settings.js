@@ -1,4 +1,4 @@
-import { LIBRARY } from '../src/shared/library.mjs';
+import { CREDENTIAL_REF, LIBRARY, parseBaseUrl } from '../src/shared/library.mjs';
 import { RULES } from '../src/shared/rules.mjs';
 import { h, useEffect, useMemo, useState, useSyncExternalStore, P } from './core/react.js';
 import { VERDICTS, RULE_LABEL } from './core/labels.js';
@@ -23,14 +23,10 @@ const DEFAULT_LEVEL = Object.fromEntries(RULES.map(({ id, level }) => [id, level
 
 function validate(values) {
   const errors = {};
-  if (values.baseUrl) {
-    try {
-      const url = new URL(values.baseUrl);
-      if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) errors.baseUrl = '只接受不带账号和查询参数的 http(s) 地址';
-    } catch { errors.baseUrl = '地址格式不正确'; }
-  }
+  // The same check the Host applies before it connects.
+  if (values.baseUrl && !parseBaseUrl(values.baseUrl)) errors.baseUrl = '只接受不带账号和查询参数的 http(s) 地址，路径只能含字母、数字、下划线和短横线';
   if (!LIBRARY.test(values.libraryId || '')) errors.libraryId = '书库编号只能包含字母、数字、下划线、点和短横线';
-  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(values.passwordRef || '')) errors.passwordRef = '凭据名只能包含字母、数字和下划线';
+  if (!CREDENTIAL_REF.test(values.passwordRef || '')) errors.passwordRef = '凭据名只能包含字母、数字和下划线';
   return errors;
 }
 
@@ -52,7 +48,8 @@ function SettingsForm({ form, credentials }) {
   const [test, setTest] = useState(null);
   const savedRules = saved.rules ?? {};
 
-  const get = (path) => path in draft ? (draft[path] === RESET ? undefined : draft[path]) : path.split('.').reduce((v, k) => v?.[k], saved);
+  // Connection fields are top-level; rule drafts and their reset are read separately below.
+  const get = (path) => path in draft ? draft[path] : saved[path];
   const stage = (path, value) => setDraft(d => ({ ...d, [path]: value }));
   const values = {
     baseUrl: get('baseUrl') ?? '', libraryId: get('libraryId') ?? 'library', username: get('username') ?? '',

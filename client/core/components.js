@@ -2,6 +2,7 @@ import { LIBRARY } from '../../src/shared/library.mjs';
 import { h, Fragment, useState, P } from './react.js';
 import { VERDICTS, RULE_LABEL } from './labels.js';
 import { thumbProps } from './api.js';
+import { stars } from './format.js';
 
 const svg = (size, ...children) => h('svg', {
   width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
@@ -12,6 +13,7 @@ const LibraryIcon = ({ size = 16 }) => svg(size,
   h('path', { d: 'M15 4h4v8l-2-1.5-2 1.5z', fill: 'currentColor', stroke: 'none' }));
 const ReloadIcon = () => svg(16, h('path', { d: 'M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7' }));
 
+const Stars = ({ rating }) => h('span', { className: 'dcl-stars', role: 'img', 'aria-label': `${rating} 星` }, stars(rating));
 const Tag = ({ tone, children }) => h('span', { className: 'dcw-tag', 'data-tone': tone }, children);
 const Verdict = ({ verdict, count }) => VERDICTS[verdict] ? h(Tag, { tone: VERDICTS[verdict].tone },
   VERDICTS[verdict].label, count != null ? h('b', null, count) : null) : null;
@@ -99,4 +101,4 @@ function BookCover({ libraryId, book, display = 160, badge, corner }) {
     corner ? h('span', { className: 'dcl-corner' }, corner) : null);
 }
 
-export { LibraryIcon, Tag, Verdict, Button, Cover, AuditSummary, FixDiff, IssueList, BookCover, svg, Icon, Chevron, SparkleIcon, Dropdown, ReloadIcon };
+export { LibraryIcon, Stars, Tag, Verdict, Button, Cover, AuditSummary, FixDiff, IssueList, BookCover, svg, Icon, Chevron, SparkleIcon, Dropdown, ReloadIcon };

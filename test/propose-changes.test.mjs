@@ -48,6 +48,12 @@ test('a proposal drops no-ops, needs evidence, and ticks completions only', asyn
   assert.ok(parseDetails(r.card.details));
 });
 
+test('a repeated field is kept once only when written the same, as the browser checks it', () => {
+  const card = (...values) => ({ libraryId: 'library', bookId: 1, changes: values.map(to => ({ field: 'isbn', from: '', to })) });
+  assert.deepEqual(parseDetails(card('978-7-5133-6461-4', '978-7-5133-6461-4')).changes.map(c => c.to), ['9787513364614']);
+  assert.equal(parseDetails(card('978-7-5133-6461-4', '9787513364614')), null);
+});
+
 test('applying writes only ticked, unchanged fields and reads them back', async () => {
   const library = { 1: book() };
   const client = fakeClient(library);

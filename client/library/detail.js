@@ -1,7 +1,7 @@
 import { DIMENSIONS, BOXSET_TAG } from '../../src/shared/rules.mjs';
 import { h, Fragment, useEffect, useState, P } from '../core/react.js';
 import { submit, statusText } from '../core/api.js';
-import { LibraryIcon, Verdict, Button, Icon, Chevron, SparkleIcon, FixDiff, IssueList, BookCover } from '../core/components.js';
+import { LibraryIcon, Stars, Verdict, Button, Icon, Chevron, SparkleIcon, FixDiff, IssueList, BookCover } from '../core/components.js';
 import { languageName, quoteSearch, realDate, formatDate, formatMonth, formatSize, stars } from '../core/format.js';
 import { library } from '../core/library-state.js';
 import { EditBook } from './editor.js';
@@ -93,7 +93,7 @@ function LibraryBookDetail({ page, busy, onAsk }) {
   const fields = [
     book.publisher ? ['出版方', h(FieldLink, { field: 'publisher', value: book.publisher })] : null,
     realDate(book.pubdate) ? ['出版日期', formatMonth(book.pubdate)] : null,
-    book.rating ? ['评分', h('span', { className: 'dcl-stars', role: 'img', 'aria-label': `${book.rating} 星` }, stars(book.rating))] : null,
+    book.rating ? ['评分', h(Stars, { rating: book.rating })] : null,
     book.languages?.length ? ['语言', h('span', { className: 'dcw-chips' }, ...book.languages.map(code => h(FieldLink, { key: code, field: 'languages', value: code }, languageName(code))))] : null,
     book.pages ? ['页数', String(book.pages)] : null,
     book.formats?.length ? ['格式', book.formats.map(f => [f, formatSize(book.formatSizes?.[f])].filter(Boolean).join(' ')).join('、')] : null,

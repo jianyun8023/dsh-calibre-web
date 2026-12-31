@@ -20,7 +20,7 @@ const ids = (text) => {
   return list.length > 0 && list.length <= 200 && list.every(n => Number.isSafeInteger(n) && n > 0) ? [...new Set(list)] : null;
 };
 
-const STATUS = { not_configured: 409, invalid_base_url: 409, invalid_query: 400, unauthorized: 502, missing_password: 502, insecure_basic: 502 };
+const STATUS = { not_configured: 409, invalid_base_url: 409, invalid_query: 400, forbidden: 403, unauthorized: 502, missing_password: 502, insecure_basic: 502 };
 const failure = (error) => json(STATUS[error?.code] ?? 502, { error: error?.code ?? 'unreachable' });
 const isOwner = (peer) => peer?.principal?.kind === 'owner';
 
@@ -96,6 +96,7 @@ async function readJson(req, limit = 64 * 1024) {
 }
 
 const send = (res, status, value) => res.writeHead(status, HEADERS).end(JSON.stringify(value));
+const sendFailure = (res, error) => send(res, STATUS[error?.code] ?? 502, { error: error?.code ?? 'unreachable' });
 
 /** Shared checks of the JSON POST routes. */
 async function postBody(req, res, peer) {
@@ -114,7 +115,7 @@ export function createNavigateHandler(view) {
       const result = await view.navigate(body.action, body.value, { libraryId: typeof body.libraryId === 'string' ? body.libraryId : undefined });
       return send(res, result.status === 'unsupported_action' ? 400 : 200, result);
     } catch (error) {
-      return send(res, STATUS[error?.code] ?? 502, { error: error?.code ?? 'unreachable' });
+      return sendFailure(res, error);
     }
   };
 }
@@ -127,10 +128,10 @@ export function createEditHandler(runtime, view) {
     try {
       const result = await editBook(runtime, view, body);
       if (result.book) return send(res, result.status === 'saved' ? 200 : 409, result);
-      const code = { writes_disabled: 403, forbidden: 403, unauthorized: 502, missing_password: 502, insecure_basic: 502, book_not_found: 404 }[result.status] ?? 400;
+      const code = { ...STATUS, writes_disabled: 403, book_not_found: 404 }[result.status] ?? 400;
       return send(res, code, { error: result.status, ...(result.field ? { field: result.field } : {}) });
     } catch (error) {
-      return send(res, STATUS[error?.code] ?? 502, { error: error?.code ?? 'unreachable' });
+      return sendFailure(res, error);
     }
   };
 }
@@ -149,7 +150,7 @@ export function createDeleteHandler(runtime, view) {
       const code = { deletes_disabled: 403, book_not_found: 404, still_present: 502 }[result.status] ?? 400;
       return send(res, code, { error: result.status });
     } catch (error) {
-      return send(res, error?.code === 'forbidden' ? 403 : STATUS[error?.code] ?? 502, { error: error?.code ?? 'unreachable' });
+      return sendFailure(res, error);
     }
   };
 }

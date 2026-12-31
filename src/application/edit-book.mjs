@@ -3,9 +3,10 @@
 // refuses the save when the book changed since, writes through Calibre's
 // set-fields endpoint, and returns the book as Calibre stored it.
 import { LIBRARY } from '../shared/library.mjs';
-import { CalibreError } from '../domain/calibre-error.mjs';
+import { ACCESS_ERRORS, CalibreError } from '../domain/calibre-error.mjs';
 import { commentsHtml } from '../domain/comments.mjs';
 import { bookCard } from './book-card.mjs';
+import { readBook } from './reads.mjs';
 
 const LANGUAGE = /^[a-z]{2,3}$/;
 const IDENTIFIER = /^[a-z0-9_.-]{1,40}$/i;
@@ -96,16 +97,16 @@ export async function editBook(runtime, view, { libraryId, bookId, lastModified,
   if (parsed.error) return { status: parsed.error, ...(parsed.field ? { field: parsed.field } : {}) };
   const client = runtime.client();
   const detail = raw => bookCard(bookId, raw, runtime.rules(), { detail: true, customColumns });
-  const current = (await client.books(libraryId, [bookId]))?.[String(bookId)];
+  const current = await readBook(client, libraryId, bookId);
   if (!current) return { status: 'book_not_found' };
   if (current.last_modified !== lastModified) return { status: 'conflict', book: detail(current) };
   try {
     await client.setFields(libraryId, bookId, parsed.changes);
   } catch (error) {
-    if (error instanceof CalibreError && ['forbidden', 'unauthorized', 'missing_password', 'insecure_basic'].includes(error.code)) return { status: error.code };
+    if (error instanceof CalibreError && ACCESS_ERRORS.includes(error.code)) return { status: error.code };
     throw error;
   }
-  const raw = (await client.books(libraryId, [bookId]))?.[String(bookId)];
+  const raw = await readBook(client, libraryId, bookId);
   if (!raw) return { status: 'book_not_found' };
   view.invalidate();
   return { status: 'saved', book: detail(raw), fields: Object.keys(parsed.changes) };
@@ -115,10 +116,10 @@ export async function deleteBook(runtime, view, { libraryId, bookId }) {
   if (!runtime.allowDeletes()) return { status: 'deletes_disabled' };
   if (!LIBRARY.test(libraryId ?? '') || !Number.isSafeInteger(bookId) || bookId <= 0) return { status: 'invalid_request' };
   const client = runtime.client();
-  const raw = (await client.books(libraryId, [bookId]))?.[String(bookId)];
+  const raw = await readBook(client, libraryId, bookId);
   if (!raw) return { status: 'book_not_found' };
   await client.deleteBooks(libraryId, [bookId]);
-  if ((await client.books(libraryId, [bookId]))?.[String(bookId)]) return { status: 'still_present' };
+  if (await readBook(client, libraryId, bookId)) return { status: 'still_present' };
   view.removed(libraryId, bookId);
   return { status: 'deleted', id: bookId, title: typeof raw.title === 'string' ? raw.title.slice(0, 200) : '' };
 }

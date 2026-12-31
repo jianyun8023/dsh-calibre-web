@@ -1,11 +1,24 @@
 // Confirmed rule-based fixes are recomputed before writing and checked afterwards.
 import { LIBRARY } from '../shared/library.mjs';
+import { MAX_CARD_BOOKS, canonicalJson as canonical, uniqueBy } from '../shared/cards.mjs';
 import { bookFromCalibre } from '../domain/quality.mjs';
-import { CalibreError } from '../domain/calibre-error.mjs';
+import { ACCESS_ERRORS, CalibreError } from '../domain/calibre-error.mjs';
 
-export const MAX_CARD_BOOKS = 30;
-const canonical = (fix) => JSON.stringify(Object.keys(fix ?? {}).sort().map(key => [key, fix[key]]));
 const isString = (value, max) => typeof value === 'string' && value.length <= max;
+const FIX_FIELDS = ['title', 'tags', 'publisher', 'series', 'seriesIndex'];
+
+/** Whether a rule-based fix fits the fix card: its fields and bounds. */
+export function isCardFix(changes) {
+  if (!changes || typeof changes !== 'object' || Array.isArray(changes)) return false;
+  const keys = Object.keys(changes);
+  if (keys.length === 0 || keys.some(key => !FIX_FIELDS.includes(key))) return false;
+  if ('series' in changes && (!isString(changes.series, 300) || !changes.series.trim())) return false;
+  if ('seriesIndex' in changes && !(Number.isFinite(changes.seriesIndex) && changes.seriesIndex > 0)) return false;
+  if ('title' in changes && (!isString(changes.title, 500) || !changes.title.trim())) return false;
+  if ('publisher' in changes && !isString(changes.publisher, 300)) return false;
+  if ('tags' in changes && (!Array.isArray(changes.tags) || changes.tags.length > 100 || !changes.tags.every(tag => isString(tag, 200)))) return false;
+  return true;
+}
 
 /**
  * Validate card details; null when anything is out of shape. A book listed
@@ -16,26 +29,10 @@ const isString = (value, max) => typeof value === 'string' && value.length <= ma
 export function parseDetails(value) {
   if (!value || typeof value !== 'object' || !LIBRARY.test(value.libraryId ?? '')) return null;
   if (!Array.isArray(value.books) || value.books.length === 0) return null;
-  const seen = new Map();
-  const books = [];
-  for (const book of value.books) {
-    if (!book || !Number.isSafeInteger(book.id) || book.id <= 0) return null;
-    if (seen.has(book.id)) {
-      if (seen.get(book.id) !== canonical(book.changes)) return null;
-      continue;
-    }
-    seen.set(book.id, canonical(book.changes));
-    const changes = book.changes;
-    if (!changes || typeof changes !== 'object' || Array.isArray(changes)) return null;
-    const keys = Object.keys(changes);
-    if (keys.length === 0 || keys.some(key => !['title', 'tags', 'publisher', 'series', 'seriesIndex'].includes(key))) return null;
-    if ('series' in changes && (!isString(changes.series, 300) || !changes.series.trim())) return null;
-    if ('seriesIndex' in changes && !(Number.isFinite(changes.seriesIndex) && changes.seriesIndex > 0)) return null;
-    if ('title' in changes && (!isString(changes.title, 500) || !changes.title.trim())) return null;
-    if ('publisher' in changes && !isString(changes.publisher, 300)) return null;
-    if ('tags' in changes && (!Array.isArray(changes.tags) || changes.tags.length > 100 || !changes.tags.every(tag => isString(tag, 200)))) return null;
-    books.push({ id: book.id, title: isString(book.title, 500) ? book.title : '', changes: { ...changes } });
-  }
+  if (!value.books.every(book => book && Number.isSafeInteger(book.id) && book.id > 0)) return null;
+  const unique = uniqueBy(value.books, book => book.id, book => canonical(book.changes));
+  if (unique.conflict || !unique.list.every(book => isCardFix(book.changes))) return null;
+  const books = unique.list.map(book => ({ id: book.id, title: isString(book.title, 500) ? book.title : '', changes: { ...book.changes } }));
   return books.length <= MAX_CARD_BOOKS ? { libraryId: value.libraryId, books } : null;
 }
 
@@ -71,7 +68,7 @@ export async function applyFixes({ client, rules, details, signal }) {
       (confirmed(card.changes, written) ? applied : unverified).push(card.id);
     } catch (failure) {
       const code = failure instanceof CalibreError ? failure.code : 'failed';
-      if (code === 'forbidden' || code === 'unauthorized' || code === 'missing_password') {
+      if (ACCESS_ERRORS.includes(code)) {
         // The account cannot write at all; the rest would fail the same way.
         error = code;
         for (const rest of details.books.slice(index)) skipped.push({ id: rest.id, reason: code });

@@ -7,13 +7,11 @@
 import { createHash } from 'node:crypto';
 import { analyzeSeriesVolumes, boxsetMatch, hasConflictingStructuredTitles, isbnKey as normalizedIsbnKey,
   isExcludedCollectionTitle, parseSeriesVolume, periodicalMatch, titleAuthorKey } from './title-rules.mjs';
-import { RULES, DIMENSIONS, BOXSET_TAG } from '../shared/rules.mjs';
+import { RULES, DIMENSIONS, BOXSET_TAG, VERDICT_LABELS } from '../shared/rules.mjs';
 
 export const RULE_VERSION = 2;
 // Plugin rules beyond CalibreMate's evaluator (series from title, boxset titles).
 export const EXTENSION_VERSION = 2;
-
-const LEVELS = { delete: '待删除', fix: '待修正', review: '待复核', ok: '合格' };
 
 const RULE_BY_ID = new Map(RULES.map(rule => [rule.id, rule]));
 
@@ -58,6 +56,8 @@ const segmenter = new Intl.Segmenter();
 // Swift counts and slices Characters (grapheme clusters).
 const graphemes = (s) => Array.from(segmenter.segment(s), part => part.segment);
 const length = (s) => graphemes(s).length;
+/** Grapheme count of `s`, stopping at `max`. */
+const lengthUpTo = (s, max) => { let n = 0; for (const _ of segmenter.segment(s)) if (++n >= max) break; return n; };
 const prefix = (s, n) => graphemes(s).slice(0, n).join('');
 
 // MARK: title cleanup
@@ -189,6 +189,12 @@ export function isInvalidISBN(isbn) {
     return sum % 10 !== 0;
   }
   return true;
+}
+
+/** ISBN-10/13 with spaces and hyphens stripped when its checksum is valid, else null. */
+export function validIsbn(value) {
+  const digits = String(value ?? '').replace(/[\s-]/g, '').toUpperCase();
+  return /^(?:\d{9}[\dX]|\d{13})$/.test(digits) && !isInvalidISBN(digits) ? digits : null;
 }
 
 function isInvalidYear(year, now) {
@@ -407,7 +413,7 @@ export function createRules(input = {}) {
       ruleVersion: version,
       customized,
       source: 'CalibreMate BookQualityEvaluator; seriesFromTitle and boxsetTitle are plugin rules built on CalibreMate SeriesVolumeParser and BoxsetKeywords; periodical is a plugin rule for magazine and journal issues',
-      levels: LEVELS,
+      levels: VERDICT_LABELS,
       verdict: 'The most severe level among a book\'s findings; ok when there are none.',
       rules: RULES.map(rule => ({ ...rule, level: levelOf(rule.id), ...(levelOf(rule.id) !== rule.level ? { defaultLevel: rule.level } : {}),
         ...(rule.id === 'duplicate' ? { note: 'Evaluated only by calibre_audit_library, which scans for duplicates.' } : {}) })),
@@ -456,7 +462,7 @@ function score(book, categories, duplicate) {
   const identity = has('spamEmail', 'spamPromo', 'spamName') ? Math.min(titlePoints + authorPoints, 5) : titlePoints + authorPoints;
   const isbn = !book.isbn ? 0 : has('invalidISBN') ? 3 : 15;
   const plain = (book.comments ?? '').replace(/<[^>]+>/gu, ' ').trim();
-  const descriptionLength = length(plain);
+  const descriptionLength = lengthUpTo(plain, 50);
   const description = descriptionLength >= 50 ? 15 : descriptionLength >= 1 ? 8 : 0;
   const tags = book.tags.length === 0 ? 0 : has('tagSpam', 'sourceSiteTag') ? 3 : 10;
   // Swift trims `.whitespaces` here (newlines kept), unlike the publisher checks.
@@ -504,19 +510,19 @@ export function findDuplicates(books) {
   const groups = [];
   for (const [key, members] of byIsbn) {
     if (members.length < 2) continue;
-    if (volumes(members)) { groups.push({ kind: 'series', key, ids: members.map(b => b.id) }); continue; }
+    if (volumes(members)) continue;
     groups.push({ kind: 'isbn', key, ids: members.map(b => b.id) });
-    for (const b of members) evidence.set(b.id, { state: 'duplicate', groupId: 'isbn:' + key, groupSize: members.length, confidence: 0.95 });
+    for (const b of members) evidence.set(b.id, { state: 'duplicate', groupSize: members.length, confidence: 0.95 });
   }
   for (const [key, members] of byTitle) {
     if (members.length < 2) continue;
     if (volumes(members) || hasConflictingStructuredTitles(members.map(b => b.title))) continue;
     groups.push({ kind: 'title', key, ids: members.map(b => b.id) });
     for (const b of members) {
-      if (!evidence.has(b.id)) evidence.set(b.id, { state: 'possible', groupId: 'title:' + key, groupSize: members.length, confidence: 0.6 });
+      if (!evidence.has(b.id)) evidence.set(b.id, { state: 'possible', groupSize: members.length, confidence: 0.6 });
     }
   }
-  return { evidence, groups: groups.filter(g => g.kind !== 'series'), seriesGroups: groups.filter(g => g.kind === 'series') };
+  return { evidence, groups };
 }
 
 // MARK: default rule set (CalibreMate defaults)

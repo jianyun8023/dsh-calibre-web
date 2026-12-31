@@ -2,6 +2,7 @@
 // Every result is bounded so a tool call never hands the model a library dump.
 import { bookSummary, missingFields } from './book-card.mjs';
 import { bookFromCalibre, findDuplicates } from '../domain/quality.mjs';
+import { readBooks } from './reads.mjs';
 
 const SEVERITY = { delete: 0, fix: 1, review: 2, ok: 3 };
 const bySeverity = (a, b) => SEVERITY[a.verdict] - SEVERITY[b.verdict] || a.score - b.score || a.id - b.id;
@@ -37,22 +38,13 @@ export function auditEntries(rules, entries, { now = new Date(), duplicates } = 
 }
 
 /**
- * Audit a whole library or one search, reading at most `limit` books in
- * pages of 200 and checking duplicates across what was read.
+ * Audit a whole library or one search, reading at most `limit` books and
+ * checking duplicates across what was read.
  */
 export async function auditLibrary(client, rules, { libraryId, query = '', limit = 2000, top = 20, signal, now = new Date() }) {
-  const pageSize = 200;
-  const books = [];
-  let total = 0;
-  for (let offset = 0; offset < limit; offset += pageSize) {
-    signal?.throwIfAborted();
-    const page = await client.search(libraryId, { query, offset, num: Math.min(pageSize, limit - offset), signal });
-    total = page.total;
-    if (page.ids.length === 0) break;
-    const raw = await client.books(libraryId, page.ids, signal);
-    for (const id of page.ids) books.push({ id, raw: raw?.[String(id)] ?? null });
-    if (offset + page.ids.length >= total) break;
-  }
+  const { total, ids } = await client.search(libraryId, { query, offset: 0, num: limit, signal });
+  const raw = await readBooks(client, libraryId, ids, signal);
+  const books = ids.map(id => ({ id, raw: raw[String(id)] ?? null }));
   const readable = books.filter(entry => entry.raw).map(entry => bookFromCalibre(entry.id, entry.raw));
   const duplicates = rules.levelOf('duplicate') === 'off' ? null : findDuplicates(readable);
   const result = auditEntries(rules, books, { now, duplicates: duplicates?.evidence });
