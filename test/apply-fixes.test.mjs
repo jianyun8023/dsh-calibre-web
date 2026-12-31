@@ -6,6 +6,7 @@ import { CalibreError } from '../src/domain/calibre-error.mjs';
 import { applyCard } from '../src/host/proposals.mjs';
 import { auditEntries, auditLibrary } from '../src/application/audit.mjs';
 import { createRules } from '../src/domain/quality.mjs';
+import { bookCard } from '../src/application/book-card.mjs';
 
 const raw = (patch = {}) => ({ title: '正常书名', authors: ['某作者'], publisher: '某出版社', tags: ['技术'], languages: ['zho'],
   comments: '简介', formats: ['EPUB'], ...patch });
@@ -59,6 +60,36 @@ test('writes only fixes that still match the card, then reads them back', async 
   assert.deepEqual(outcome.skipped, [{ id: 3, reason: 'changed' }]);
   assert.deepEqual(library[1].tags, ['技术']);
   assert.equal(library[2].publisher, '');
+});
+
+test('a card carries each fix whole, and leaves out fixes too large for it', async () => {
+  const many = Array.from({ length: 60 }, (_, i) => '标签' + i);
+  const library = {
+    1: raw({ tags: ['免费送书', ...many] }),
+    2: raw({ tags: ['免费送书', ...Array.from({ length: 120 }, (_, i) => '标签' + i)] }),
+  };
+  const client = fakeClient(library);
+  const rules = createRules();
+  const audit = auditEntries(rules, [1, 2].map(id => ({ id, raw: library[id] })));
+  const fixes = Object.fromEntries(audit.flagged.map(book => [book.id, book.proposedFix]));
+  assert.deepEqual(fixes[1], { tags: many });
+  assert.equal(fixes[2], undefined, 'more tags than a card holds');
+  const details = parseDetails(JSON.parse(applyCard('library', audit.flagged).block.split('\n')[1]).details);
+  assert.deepEqual(details.books.map(b => b.id), [1]);
+  const outcome = await applyFixes({ client, rules, details });
+  assert.deepEqual(outcome.applied, [1]);
+  assert.equal(library[1].tags.length, 60);
+});
+
+test('book cards treat Calibre\'s unknown date as no date', () => {
+  const unknown = bookCard(1, raw({ pubdate: '0101-01-01T00:00:00+00:00' }), createRules(), { detail: true });
+  assert.equal(unknown.year, null);
+  assert.equal(unknown.pubdate, null);
+  assert.ok(unknown.missingFields.includes('pubdate'));
+  const known = bookCard(2, raw({ pubdate: '2008-01-15T00:00:00+00:00' }), createRules(), { detail: true });
+  assert.equal(known.year, 2008);
+  assert.equal(known.pubdate, '2008-01-15');
+  assert.ok(!known.missingFields?.includes('pubdate'));
 });
 
 test('a forbidden write stops the remaining books', async () => {

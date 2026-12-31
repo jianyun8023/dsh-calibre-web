@@ -1,7 +1,7 @@
 // Douban book lookup: free-text search and ISBN fetch against book.douban.com,
 // with dependency-free HTML parsing. Ported from CalibreMate's DoubanScraper and
 // DoubanParser (themselves ports of calibre-api's pkg/douban).
-import { isInvalidISBN } from '../domain/quality.mjs';
+import { validIsbn } from '../domain/quality.mjs';
 
 const SEARCH_URL = 'https://www.douban.com/search';
 const ISBN_URL = 'https://book.douban.com/isbn/';
@@ -387,13 +387,6 @@ async function readBody(response) {
   return new TextDecoder().decode(Buffer.concat(chunks));
 }
 
-/** Normalized ISBN-10/13 (hyphens and spaces stripped, checksum valid), else null. */
-function normalizeIsbn(value) {
-  if (typeof value !== 'string') return null;
-  const digits = value.replace(/[\s-]/g, '').toUpperCase();
-  return /^(?:\d{9}[\dX]|\d{13})$/.test(digits) && !isInvalidISBN(digits) ? digits : null;
-}
-
 /**
  * @param {object} [options]
  * @param {typeof fetch} [options.fetch] - injected for tests.
@@ -479,7 +472,7 @@ export function createDoubanClient({ fetch = globalThis.fetch, timeoutMs = 15000
 
     /** Look up one book by ISBN-10/13; null when Douban has no such book. */
     async fetchByIsbn(isbn, { signal } = {}) {
-      const normalized = normalizeIsbn(isbn);
+      const normalized = typeof isbn === 'string' ? validIsbn(isbn) : null;
       if (!normalized) throw new DoubanError('invalid_isbn', 'Not a valid ISBN-10 or ISBN-13');
       return loadBook(`${ISBN_URL}${normalized}/`, scope(signal));
     },

@@ -1,10 +1,9 @@
 // Connection state of the Host plugin: the configured Calibre client and the
 // rule set. Settings edit volatile fields while the plugin runs, so
 // `refresh()` rebuilds the client when a connection field changes.
-import { createCalibreClient, parseBaseUrl } from './calibre-client.mjs';
+import { createCalibreClient } from './calibre-client.mjs';
 import { createRules } from '../domain/quality.mjs';
-
-const CREDENTIAL_REF = /^[A-Za-z_][A-Za-z0-9_]*$/;
+import { CREDENTIAL_REF, parseBaseUrl } from '../shared/library.mjs';
 
 /** Read one field whether it arrived as a volatile reference or a plain value. */
 export const readField = (config, key) => {

@@ -4,17 +4,9 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { CalibreError } from '../domain/calibre-error.mjs';
 
-const md5 = (value) => createHash('md5').update(value).digest('hex');
+export { parseBaseUrl } from '../shared/library.mjs';
 
-/** Validate and normalize the configured base URL. */
-export function parseBaseUrl(value) {
-  let base;
-  try { base = new URL(value); } catch { return null; }
-  if (!['http:', 'https:'].includes(base.protocol) || base.username || base.password || base.search || base.hash) return null;
-  if (!base.pathname.endsWith('/')) base.pathname += '/';
-  if (!/^\/(?:[A-Za-z0-9_-]+\/)*$/.test(base.pathname)) return null;
-  return base;
-}
+const md5 = (value) => createHash('md5').update(value).digest('hex');
 
 /** Parse one `WWW-Authenticate` value into its scheme and parameters. */
 export function parseChallenge(header) {
@@ -144,7 +136,6 @@ export function createCalibreClient({ base, username = '', password = async () =
       const data = await readBounded(response.body, limit);
       return { status: 'ok', data };
     },
-    get authenticated() { return Boolean(username); },
     get authScheme() { return username ? challenge?.scheme ?? 'pending' : 'none'; },
     /** Library ids, display names and the default library. */
     async libraryInfo(signal) {
@@ -153,8 +144,15 @@ export function createCalibreClient({ base, username = '', password = async () =
     },
     /** One page of book ids matching a Calibre search expression, optionally inside a virtual library. */
     async search(libraryId, { query = '', offset = 0, num = 200, sort = 'id', sortOrder = 'asc', vl = '', signal } = {}) {
-      const r = await json('ajax/search/' + lib(libraryId), { signal, limit: 16 * 1024 * 1024,
-        query: { query, offset, num, sort, sort_order: sortOrder, ...(vl ? { vl } : {}) } });
+      let r;
+      try {
+        r = await json('ajax/search/' + lib(libraryId), { signal, limit: 16 * 1024 * 1024,
+          query: { query, offset, num, sort, sort_order: sortOrder, ...(vl ? { vl } : {}) } });
+      } catch (error) {
+        // Calibre answers a malformed search expression with a server error.
+        if (error instanceof CalibreError && error.status === 500) throw new CalibreError('invalid_query', 'Calibre could not parse the search', 500);
+        throw error;
+      }
       return { total: r.total_num ?? 0, ids: Array.isArray(r.book_ids) ? r.book_ids.filter(Number.isSafeInteger) : [] };
     },
     /** The library's field metadata, sortable fields and virtual libraries. */

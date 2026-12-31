@@ -3,8 +3,8 @@
 // user selected. The Host owns it, so every browser that opens DSH (Desktop,
 // LAN, a mobile gateway) and the model's tools see one view.
 import { LIBRARY } from '../shared/library.mjs';
-import { CalibreError } from '../domain/calibre-error.mjs';
 import { bookFromCalibre } from '../domain/quality.mjs';
+import { readBook, readBooks } from './reads.mjs';
 
 export const DEFAULT_SORT = 'timestamp.desc';
 export const PAGE_SIZES = [24, 48, 96];
@@ -83,15 +83,9 @@ export function createLibraryView(runtime, { now = () => Date.now() } = {}) {
     return value;
   }
 
-  async function search(query, offset, num, sort, vl, signal) {
+  function search(query, offset, num, sort, vl, signal) {
     const [field, order] = sort.split('.');
-    try {
-      return await runtime.client().search(libraryId(), { query, offset, num, sort: field, sortOrder: order, vl, signal });
-    } catch (error) {
-      // Calibre answers a malformed search expression with a server error.
-      if (error instanceof CalibreError && error.status === 500) throw Object.assign(new Error('Invalid search'), { code: 'invalid_query' });
-      throw error;
-    }
+    return runtime.client().search(libraryId(), { query, offset, num, sort: field, sortOrder: order, vl, signal });
   }
 
   /**
@@ -103,21 +97,12 @@ export function createLibraryView(runtime, { now = () => Date.now() } = {}) {
     const key = JSON.stringify([libraryId(), state.vl, state.query, state.sort, rules.version]);
     if (scan?.key === key && now() - scan.at < SCAN_MS) return scan;
     const found = await search(state.query, 0, FILTER_SCAN_LIMIT, state.sort, state.vl, signal);
+    const raw = await readBooks(runtime.client(), libraryId(), found.ids, signal);
     const verdicts = new Map();
-    const batches = [];
-    for (let i = 0; i < found.ids.length; i += 200) batches.push(found.ids.slice(i, i + 200));
-    let next = 0;
-    async function worker() {
-      while (next < batches.length) {
-        const batch = batches[next++];
-        const raw = await runtime.client().books(libraryId(), batch, signal);
-        for (const id of batch) {
-          const record = raw?.[String(id)];
-          if (record) verdicts.set(id, rules.evaluate(bookFromCalibre(id, record)).verdict);
-        }
-      }
+    for (const id of found.ids) {
+      const record = raw[String(id)];
+      if (record) verdicts.set(id, rules.evaluate(bookFromCalibre(id, record)).verdict);
     }
-    await Promise.all([worker(), worker(), worker(), worker()]);
     scan = { key, at: now(), order: found.ids.filter(id => verdicts.has(id)), verdicts, total: found.total, scanned: found.ids.length };
     return scan;
   }
@@ -148,8 +133,7 @@ export function createLibraryView(runtime, { now = () => Date.now() } = {}) {
   }
 
   async function exists(library, id, signal) {
-    const raw = await runtime.client().books(library, [id], signal);
-    return Boolean(raw?.[String(id)]);
+    return Boolean(await readBook(runtime.client(), library, id, signal));
   }
 
   function select(value) {

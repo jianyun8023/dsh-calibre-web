@@ -2,8 +2,8 @@ import { h, Fragment, useEffect, useMemo, useRef, useState } from '../core/react
 import { FILTER_LABELS } from '../core/labels.js';
 import { api } from '../core/api.js';
 import { useStore } from '../core/hooks.js';
-import { svg, Verdict, Button, Icon, Chevron, SparkleIcon, Dropdown, BookCover } from '../core/components.js';
-import { quoteSearch, stars } from '../core/format.js';
+import { svg, Stars, Verdict, Button, Icon, Chevron, SparkleIcon, Dropdown, BookCover } from '../core/components.js';
+import { quoteSearch } from '../core/format.js';
 import { library, ui, setUi } from '../core/library-state.js';
 
 const SORT_LABELS = { timestamp: '添加日期', sort: '书名', author_sort: '作者', pubdate: '出版日期', rating: '评分', series: '丛书',
@@ -86,8 +86,8 @@ function BookTable({ page, selection, busy }) {
       cell('authors', { className: 'dcw-secondary', title: book.authors?.join('、') }, book.authors?.join('、')),
       cell('series', { className: 'dcw-secondary' }, book.series ? `${book.series}${book.seriesIndex ? ` #${book.seriesIndex}` : ''}` : ''),
       cell('publisher', { className: 'dcw-secondary', title: book.publisher }, book.publisher),
-      cell('year', { className: 'dcw-secondary' }, book.year && book.year >= 1000 ? book.year : ''),
-      cell('rating', null, book.rating ? h('span', { className: 'dcl-stars', role: 'img', 'aria-label': `${book.rating} 星` }, stars(book.rating)) : null),
+      cell('year', { className: 'dcw-secondary' }, book.year ?? ''),
+      cell('rating', null, book.rating ? h(Stars, { rating: book.rating }) : null),
       cell('quality', null, h('span', { className: 'dcl-score' },
         h(Verdict, { verdict: book.verdict }), h('strong', null, book.score ?? '–')))))));
 }

@@ -4,15 +4,14 @@
 // only then does the Host act. Every book is re-read first: one that changed
 // since the card was made is skipped, and a duplicate group is never emptied.
 import { LIBRARY } from '../shared/library.mjs';
+import { DECISIONS, MAX_DECISION_ITEMS as MAX_ITEMS, uniqueBy } from '../shared/cards.mjs';
 import { CalibreError } from '../domain/calibre-error.mjs';
 import { FIELDS, MAX_CHANGES, normalizeValue, planChanges } from '../domain/metadata.mjs';
 import { applyChanges } from './propose-changes.mjs';
 import { boxsetMatch } from '../domain/title-rules.mjs';
 import { BOXSET_TAG } from '../shared/rules.mjs';
 
-export const DECISIONS = ['delete', 'update', 'keep'];
 const GROUP = /^[\w.:-]{1,60}$/;
-const MAX_ITEMS = 50;
 const text = (v, n) => typeof v === 'string' ? v.trim().slice(0, n) : '';
 
 /**
@@ -36,19 +35,16 @@ export async function stageDecisions({ client, libraryId, items, signal }) {
     const reason = text(item.reason, 300);
     if (!reason) return { status: 'reason_required', id: item.id };
     if (item.group !== undefined && !GROUP.test(String(item.group))) return { status: 'invalid_group', id: item.id };
+    const given = Array.isArray(item.changes) && item.changes.length > 0;
+    if (!given && item.decision === 'update') return { status: 'changes_required', id: item.id };
     let changes = [];
-    if (item.changes !== undefined || item.decision === 'update') {
-      if (!Array.isArray(item.changes) || item.changes.length === 0) {
-        if (item.decision === 'update') return { status: 'changes_required', id: item.id };
-      } else {
-        if (item.changes.length > MAX_CHANGES) return { status: 'too_many_changes', max: MAX_CHANGES, id: item.id };
-        const staged = planChanges(book, item.changes);
-        if (staged.status === 'nothing_to_change' && item.decision !== 'update') changes = [];
-        else if (staged.status) return { ...staged, id: item.id };
-        else changes = staged.changes;
-      }
+    if (given) {
+      if (item.changes.length > MAX_CHANGES) return { status: 'too_many_changes', max: MAX_CHANGES, id: item.id };
+      const staged = planChanges(book, item.changes);
+      // Changes offered with a delete or keep may all be no-ops; an update needs at least one.
+      if (!staged.status) changes = staged.changes;
+      else if (staged.status !== 'nothing_to_change' || item.decision === 'update') return { ...staged, id: item.id };
     }
-    if (item.decision === 'update' && changes.length === 0) return { status: 'nothing_to_change', id: item.id };
     const tags = Array.isArray(book.tags) ? book.tags : [];
     const formats = Array.isArray(book.formats) ? book.formats.map(f => String(f).toUpperCase()) : [];
     out.push({
@@ -62,9 +58,7 @@ export async function stageDecisions({ client, libraryId, items, signal }) {
     });
   }
   // A duplicate group must keep at least one copy.
-  const groups = new Map();
-  for (const item of out) if (item.group) groups.set(item.group, [...(groups.get(item.group) ?? []), item]);
-  for (const [group, members] of groups) {
+  for (const [group, members] of Map.groupBy(out.filter(i => i.group), i => i.group)) {
     if (members.every(m => m.decision === 'delete')) return { status: 'group_without_keeper', group, hint: 'Recommend keeping at least one copy in each group.' };
   }
   return { details: { libraryId, items: out } };
@@ -74,18 +68,16 @@ export async function stageDecisions({ client, libraryId, items, signal }) {
 export function parseDetails(value) {
   if (!value || typeof value !== 'object' || !LIBRARY.test(value.libraryId ?? '')) return null;
   if (!Array.isArray(value.items) || value.items.length === 0 || value.items.length > MAX_ITEMS) return null;
-  const seen = new Map();
+  if (!value.items.every(item => item && Number.isSafeInteger(item.id) && item.id > 0 && DECISIONS.includes(item.decision))) return null;
+  // A repeated row is dropped when it says the same thing, and makes the card invalid otherwise.
+  const unique = uniqueBy(value.items, item => item.id, item => JSON.stringify([item.decision, item.group ?? null, item.changes ?? null]));
+  if (unique.conflict) return null;
   const items = [];
-  for (const item of value.items) {
-    if (!item || !Number.isSafeInteger(item.id) || item.id <= 0 || !DECISIONS.includes(item.decision)) return null;
-    // A repeated row is dropped when it says the same thing, and makes the card invalid otherwise.
-    const key = JSON.stringify([item.decision, item.group ?? null, item.changes ?? null]);
-    if (seen.has(item.id)) { if (seen.get(item.id) !== key) return null; continue; }
-    seen.set(item.id, key);
+  for (const item of unique.list) {
     if (item.group !== undefined && !GROUP.test(String(item.group))) return null;
     const changes = [];
     if (item.changes !== undefined) {
-      if (!Array.isArray(item.changes) || item.changes.length > 10) return null;
+      if (!Array.isArray(item.changes) || item.changes.length > MAX_CHANGES) return null;
       const fields = new Set();
       for (const c of item.changes) {
         if (!c || !FIELDS.includes(c.field) || fields.has(c.field)) return null;
@@ -129,9 +121,7 @@ export function parseChoices(details, payload) {
   }
   const deletes = details.items.filter(i => choices.get(i.id) === 'delete');
   if (deletes.length && payload.confirmDelete !== true) return { error: 'delete_not_confirmed' };
-  const groups = new Map();
-  for (const item of details.items) if (item.group) groups.set(item.group, [...(groups.get(item.group) ?? []), item]);
-  for (const [group, members] of groups) {
+  for (const [group, members] of Map.groupBy(details.items.filter(i => i.group), i => i.group)) {
     if (members.every(m => choices.get(m.id) === 'delete')) return { error: 'group_without_keeper', group };
   }
   return { choices, fields };
@@ -156,14 +146,13 @@ export async function applyDecisions({ client, details, choices, fields, signal 
     if (!raw) { skipped.push({ id: item.id, reason: 'missing' }); continue; }
     if (item.lastModified && raw.last_modified !== item.lastModified) { skipped.push({ id: item.id, reason: 'changed' }); continue; }
     if (choices.get(item.id) === 'delete') { toDelete.push(item.id); continue; }
-    const outcome = await applyChanges({ client, details: { libraryId: details.libraryId, bookId: item.id, changes: item.changes }, fields: fields.get(item.id), signal });
+    const outcome = await applyChanges({ client, details: { libraryId: details.libraryId, bookId: item.id, changes: item.changes }, fields: fields.get(item.id), signal, current: raw });
     if (outcome.applied.length || outcome.unverified.length) updated.push({ id: item.id, fields: [...outcome.applied, ...outcome.unverified], ...(outcome.skipped.length ? { skipped: outcome.skipped } : {}) });
     else { skipped.push({ id: item.id, reason: outcome.error ?? outcome.skipped[0]?.reason ?? 'failed' }); if (outcome.error) error = outcome.error; }
   }
   // Never delete the last remaining copy of a group, even if others vanished meanwhile.
-  const groups = new Map();
-  for (const item of details.items) if (item.group) groups.set(item.group, [...(groups.get(item.group) ?? []), item.id]);
-  const survivors = (group) => groups.get(group).filter(id => !toDelete.includes(id) && Boolean(current?.[String(id)]));
+  const groups = Map.groupBy(details.items.filter(i => i.group), i => i.group);
+  const survivors = (group) => groups.get(group).filter(({ id }) => !toDelete.includes(id) && Boolean(current?.[String(id)]));
   for (const item of details.items) {
     if (!item.group || !toDelete.includes(item.id)) continue;
     if (survivors(item.group).length === 0) {

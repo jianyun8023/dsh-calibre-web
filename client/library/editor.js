@@ -16,7 +16,7 @@ function formValues(book) {
     comments: book.comments ?? '',
     ...Object.fromEntries((book.custom ?? []).filter(c => c.editable).map(c => [c.key,
       c.value === null ? '' : Array.isArray(c.value) ? c.value.join(', ') : c.datatype === 'rating' ? String(Math.round(c.value / 2))
-        : c.datatype === 'datetime' ? String(c.value).slice(0, 10) : c.datatype === 'bool' ? String(c.value) : String(c.value)])),
+        : c.datatype === 'datetime' ? String(c.value).slice(0, 10) : String(c.value)])),
   };
 }
 

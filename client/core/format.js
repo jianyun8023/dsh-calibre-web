@@ -1,3 +1,5 @@
+import { quoteSearch } from '../../src/shared/library.mjs';
+
 const splitList = (text) => [...new Set(text.split(/[,，\n]/).map(s => s.trim()).filter(Boolean))];
 
 const LANGUAGE_CODES = { zho: 'zh', chi: 'zh', eng: 'en', jpn: 'ja', kor: 'ko', fra: 'fr', fre: 'fr', deu: 'de', ger: 'de',
@@ -8,7 +10,6 @@ const languageName = (code) => {
   const short = LANGUAGE_CODES[code] ?? (code.length === 2 ? code : null);
   try { return short && languageNames ? languageNames.of(short) : code; } catch { return code; }
 };
-const quoteSearch = (value) => '"=' + String(value).replace(/["\\]/g, '\\$&') + '"';
 const realDate = (iso) => { const d = iso ? new Date(iso) : null; return d && !Number.isNaN(d.getTime()) && d.getFullYear() >= 1000 ? d : null; };
 const formatDate = (iso) => realDate(iso)?.toLocaleDateString('zh-CN') ?? '';
 // Calibre stores publication dates mid-month and shows them as month and year.

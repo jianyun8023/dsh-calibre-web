@@ -61,6 +61,12 @@ test('catalog candidates carry a match note and lookups can be turned off', asyn
   const book = { title: '第一步，把理智切碎', authors: ['[日] 浅仓秋成'], isbn: null };
   assert.deepEqual(matchNote(book, { title: '第一步，把理智切碎', authors: ['浅仓秋成'] }), { title: 'same', author: 'same', isbn: 'unknown', likely: true });
   assert.equal(matchNote(book, { title: '把理智切碎', authors: ['别人'] }).likely, false);
+  // The ISBN-10 and ISBN-13 of one book match; an invalid ISBN tells nothing.
+  const threeBody = { title: '三体', authors: ['刘慈欣'], isbn: '7-5366-9293-5' };
+  assert.equal(matchNote(threeBody, { title: '别的书', authors: ['别人'], isbn: '978-7-5366-9293-0' }).isbn, 'same');
+  assert.equal(matchNote(threeBody, { title: '三体', isbn: '9787536692930' }).likely, true);
+  assert.equal(matchNote({ ...threeBody, isbn: '123' }, { title: '别的书', isbn: '456' }).isbn, 'unknown');
+  assert.equal(matchNote(threeBody, { title: '三体', isbn: '9787513364614' }).isbn, 'different');
   const queries = [];
   const douban = { async fetchByIsbn() { return null; }, async search(q) { queries.push(q); return [{ id: '1', title: '第一步，把理智切碎', authors: ['浅仓秋成'] }]; } };
   const runtime = { client: () => ({ books: async () => ({ 7: { title: '第一步，把理智切碎', authors: ['[日] 浅仓秋成'] } }) }) };

@@ -1,6 +1,6 @@
 // Turn validated proposals into DSH action cards. Presentation never performs writes.
 import { APPLY_ACTION, UPDATE_ACTION, DECISIONS_ACTION } from '../shared/protocol.mjs';
-import { MAX_CARD_BOOKS } from '../application/apply-fixes.mjs';
+import { DECISION_LABELS, MAX_CARD_BOOKS } from '../shared/cards.mjs';
 import { stageChanges } from '../application/propose-changes.mjs';
 import { stageDecisions } from '../application/decisions.mjs';
 
@@ -46,7 +46,7 @@ export async function proposeDecisions({ summary, ...args }) {
   if (!result.details) return result;
   const { items } = result.details;
   const count = (d) => items.filter(i => i.decision === d).length;
-  const parts = [['delete', '删除'], ['update', '修改'], ['keep', '保留']].filter(([d]) => count(d)).map(([d, label]) => `${label} ${count(d)}`);
+  const parts = Object.entries(DECISION_LABELS).filter(([d]) => count(d)).map(([d, label]) => `${label} ${count(d)}`);
   const card = {
     action: DECISIONS_ACTION,
     title: `${items.length} 本书的处置建议（${parts.join('，')}）`,

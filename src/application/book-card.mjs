@@ -1,12 +1,10 @@
 import { bookFromCalibre } from '../domain/quality.mjs';
 import { plainText } from '../domain/comments.mjs';
+import { isCardFix } from './apply-fixes.mjs';
 
 const short = (value, n) => typeof value === 'string' ? value.slice(0, n) : value;
-
-function trimFix(fix) {
-  return Object.fromEntries(Object.entries(fix).map(([key, value]) =>
-    [key, Array.isArray(value) ? value.slice(0, 50).map(item => short(item, 120)) : short(value, 300)]));
-}
+// Calibre writes 0101-01-01 for an unknown date.
+const knownPubdate = (book) => book.pubdate && book.pubdate.getUTCFullYear() >= 1000 ? book.pubdate : null;
 
 /** Fields a book lacks, read off its score dimensions. */
 export function missingFields(book, result) {
@@ -17,7 +15,7 @@ export function missingFields(book, result) {
   if (p.description < 15) out.push(p.description === 0 ? 'description' : 'description_short');
   if (!book.tags.length) out.push('tags');
   if (!(book.publisher ?? '').trim()) out.push('publisher');
-  if (!book.pubdate) out.push('pubdate');
+  if (!knownPubdate(book)) out.push('pubdate');
   if (!book.languages.length) out.push('languages');
   if (!book.formats.length) out.push('formats');
   return out;
@@ -35,7 +33,8 @@ export function bookSummary(book, result, fix) {
     grade: result.grade,
     issues: result.issues.map(issue => ({ rule: issue.rule, level: issue.level, detail: short(issue.detail, 120) })),
     ...(missing.length ? { missingFields: missing } : {}),
-    ...(fix ? { proposedFix: trimFix(fix) } : {}),
+    // Only a fix the fix card can carry whole: applying it compares the card with the recomputed fix.
+    ...(isCardFix(fix) ? { proposedFix: fix } : {}),
   };
 }
 
@@ -53,7 +52,7 @@ export function bookCard(id, raw, rules, { detail = false, customColumns = [] } 
   const card = {
     ...bookSummary(book, result, rules.suggestedFix(book)),
     publisher: book.publisher ?? '',
-    year: book.pubdate ? book.pubdate.getFullYear() : null,
+    year: knownPubdate(book)?.getFullYear() ?? null,
     tags: book.tags.slice(0, 20),
     languages: book.languages.slice(0, 5),
     formats: book.formats.slice(0, 10).map(f => f.toUpperCase()),
@@ -74,7 +73,7 @@ export function bookCard(id, raw, rules, { detail = false, customColumns = [] } 
     comments: plainText(raw?.comments),
     commentsHtml: typeof raw?.comments === 'string' && /<(?!\/?(p|br)\b)[a-z]/i.test(raw.comments),
     points: result.points,
-    pubdate: book.pubdate ? book.pubdate.toISOString().slice(0, 10) : null,
+    pubdate: knownPubdate(book)?.toISOString().slice(0, 10) ?? null,
     timestamp: typeof raw?.timestamp === 'string' ? raw.timestamp : null,
     lastModified: typeof raw?.last_modified === 'string' ? raw.last_modified : null,
     pages: Number.isSafeInteger(raw?.pages) && raw.pages > 0 ? raw.pages : null,

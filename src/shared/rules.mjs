@@ -22,6 +22,8 @@ export const RULES = [
 
 export const BOXSET_TAG = 'cm_boxset';
 
+export const VERDICT_LABELS = { delete: '待删除', fix: '待修正', review: '待复核', ok: '合格' };
+
 export const DIMENSIONS = [
   ['identity', '书名与作者', 20], ['isbn', 'ISBN', 15], ['cover', '封面', 10],
   ['description', '简介', 15], ['tags', '标签', 10], ['publication', '出版信息', 10],

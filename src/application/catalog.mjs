@@ -1,13 +1,10 @@
 // External catalog lookups (Douban) for the agent, with a match note against
 // the Calibre book so the agent does not adopt a different work's metadata.
-import { authorKey, normalizedTitle } from '../domain/title-rules.mjs';
-import { bookFromCalibre, cleanTitle, isInvalidISBN } from '../domain/quality.mjs';
+import { authorKey, isbnKey, normalizedTitle } from '../domain/title-rules.mjs';
+import { bookFromCalibre, cleanTitle, validIsbn as isbnOf } from '../domain/quality.mjs';
+import { readBook } from './reads.mjs';
 
 const CACHE_MS = 30 * 60 * 1000;
-const isbnOf = (value) => {
-  const v = String(value ?? '').replace(/[\s-]/g, '').toUpperCase();
-  return /^(?:\d{9}[\dX]|\d{13})$/.test(v) && !isInvalidISBN(v) ? v : null;
-};
 // "[日] 浅仓秋成", "（美）Eric Matthes", "浅仓秋成 著" -> the bare name for matching.
 export const bareAuthor = (name) => String(name ?? '')
   .replace(/^\s*[[【（(][^\]】）)]{1,6}[\]】）)]\s*/u, '')
@@ -23,7 +20,9 @@ export function matchNote(book, candidate) {
   const mine = new Set(book.authors.map(n => authorKey([bareAuthor(n)])).filter(Boolean));
   const theirs = (candidate.authors ?? []).map(n => authorKey([bareAuthor(n)])).filter(Boolean);
   const author = !mine.size || !theirs.length ? 'unknown' : theirs.some(k => mine.has(k)) ? 'same' : 'different';
-  const isbn = book.isbn && candidate.isbn ? (isbnOf(book.isbn) === isbnOf(candidate.isbn) ? 'same' : 'different') : 'unknown';
+  // ISBN-10s compare as their ISBN-13; an invalid ISBN on either side says nothing.
+  const [mineIsbn, theirIsbn] = [book.isbn, candidate.isbn].map(v => isbnKey(isbnOf(v)));
+  const isbn = mineIsbn && theirIsbn ? (mineIsbn === theirIsbn ? 'same' : 'different') : 'unknown';
   const likely = (isbn === 'same') || (title === 'same' && author !== 'different') || (title === 'partial' && author === 'same');
   return { title, author, isbn, likely };
 }
@@ -52,7 +51,7 @@ export function createCatalog(runtime, { enabled = () => true, client, now = () 
       let book = null;
       if (id !== undefined) {
         if (!Number.isSafeInteger(id) || id <= 0) return { status: 'invalid_book' };
-        const raw = (await runtime.client().books(libraryId, [id], signal))?.[String(id)];
+        const raw = await readBook(runtime.client(), libraryId, id, signal);
         if (!raw) return { status: 'book_not_found', id };
         book = bookFromCalibre(id, raw);
       }

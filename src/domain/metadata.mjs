@@ -1,6 +1,6 @@
 // Metadata proposals have stricter field, identity and evidence rules than manual edits.
 import { plainText } from './comments.mjs';
-import { isInvalidISBN } from './quality.mjs';
+import { validIsbn } from './quality.mjs';
 
 export const FIELDS = ['title', 'authors', 'isbn', 'publisher', 'pubdate', 'tags', 'series', 'seriesIndex', 'languages', 'comments'];
 const IDENTITY = new Set(['title', 'authors', 'isbn']);
@@ -12,10 +12,10 @@ export const MAX_CHANGES = 10;
 const list = (value, max, itemMax) => Array.isArray(value) && value.length <= max && value.every(v => typeof v === 'string' && v.trim() && v.length <= itemMax)
   ? [...new Set(value.map(v => v.trim()))] : null;
 const isbnDigits = (value) => String(value ?? '').replace(/[\s-]/g, '').toUpperCase();
-const isRealIsbn = (digits) => /^(?:\d{9}[\dX]|\d{13})$/.test(digits) && !isInvalidISBN(digits);
 /** Where a value may come from; anything else (a web page, a guess) is refused. */
 const EVIDENCE = /^(?:copyrightPage|opf|rules|current|catalog:[\w.-]{1,40})$/;
-const realDate = (iso) => {
+/** Calibre writes 0101-01-01 for an unknown date. */
+export const realDate = (iso) => {
   if (typeof iso !== 'string') return null;
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) || d.getUTCFullYear() < 1000 ? null : d.toISOString().slice(0, 10);
@@ -50,7 +50,7 @@ export function normalizeValue(field, value) {
     case 'tags': return list(value, 100, 200);
     case 'languages': { const v = list(value, 10, 3); return v && v.every(c => /^[a-z]{2,3}$/.test(c)) ? v : null; }
     // An empty value clears an ISBN field that holds something else, such as a shop code.
-    case 'isbn': { if (typeof value === 'string' && value.trim() === '') return ''; const v = isbnDigits(value); return isRealIsbn(v) ? v : null; }
+    case 'isbn': { if (typeof value === 'string' && value.trim() === '') return ''; return validIsbn(value); }
     case 'pubdate': {
       if (typeof value === 'number' && Number.isInteger(value)) value = String(value);
       if (typeof value !== 'string') return null;
@@ -100,7 +100,7 @@ export function planChanges(raw, changes) {
     // Identity overwrites start unticked, completions ticked (CalibreMate review defaults).
     const empty = from === '' || from === null || isPlaceholder(from) ||
       (Array.isArray(from) && (from.length === 0 || from.every(isPlaceholder))) ||
-      (field === 'isbn' && !isRealIsbn(from));
+      (field === 'isbn' && !validIsbn(from));
     out.push({ field, from, to, evidence, reason, selected: !(IDENTITY.has(field) && !empty) });
   }
   if (out.length === 0) return { status: 'nothing_to_change', note: 'Every proposed value equals the current one.' };
